@@ -68,6 +68,7 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
 
     val selectedDate = MutableStateFlow(LocalDate.now())
     val chartDays = MutableStateFlow(7)
+    companion object { const val MONTHLY = 0 }
     val sync = MutableStateFlow(SyncState(settings.configured, lastSync = settings.lastSync))
     /** Text shared from Google Keep into the app, waiting on the import screen. */
     val sharedText = MutableStateFlow<String?>(null)
@@ -106,7 +107,8 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
 
     val history: StateFlow<List<DayStat>> = chartDays.flatMapLatest { days ->
         val toDate = LocalDate.now()
-        val fromDate = toDate.minusDays(days - 1L)
+        // days == MONTHLY: the last 12 calendar months, averaged per month on the chart
+        val fromDate = if (days == MONTHLY) toDate.withDayOfMonth(1).minusMonths(11) else toDate.minusDays(days - 1L)
         val from = startOfDay(fromDate, zone)
         val to = startOfDay(toDate.plusDays(1), zone)
         combine(feedingDao.between(from, to), diaperDao.between(from, to), sleepDao.overlapping(from, to)) { f, d, s ->

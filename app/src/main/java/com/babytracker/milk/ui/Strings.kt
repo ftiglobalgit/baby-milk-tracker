@@ -45,6 +45,8 @@ interface Strings {
     val diapersPerDay: String; fun diaperSummary(pee: Int, poop: Int, days: Int): String
     val sleepPerDay: String; fun sleepSummary(avgMinutes: Int, days: Int): String
     val avg: String
+    val monthly: String; val milkByMonth: String; val diapersByMonth: String; val sleepByMonth: String
+    fun monthNote(month: String, value: String, days: Int): String; val noMonthData: String
     // settings
     val settings: String; val language: String
     val sheetSync: String; val sheetSyncInfo: String; val howToSetUp: String; val webAppUrl: String
@@ -117,6 +119,10 @@ object En : Strings {
     override fun sleepSummary(avgMinutes: Int, days: Int) =
         if (days == 0) "No sleep logged in this period yet." else "Average ${durationText(avgMinutes)} a day over $days logged day" + if (days == 1) "" else "s"
     override val avg = "avg"
+    override val monthly = "Monthly"; override val milkByMonth = "Average milk per day, by month (ml)"
+    override val diapersByMonth = "Average diapers per day, by month"; override val sleepByMonth = "Average sleep per day, by month"
+    override fun monthNote(month: String, value: String, days: Int) = "$month: $value a day ($days logged day" + (if (days == 1) ")" else "s)")
+    override val noMonthData = "Nothing logged in the last 12 months yet."
     override val settings = "Settings"; override val language = "Language"
     override val sheetSync = "Google Sheet sync"
     override val sheetSyncInfo = "Share the log between phones through your own Google Sheet (one tab per month). Use the same link and password on every phone."
@@ -202,6 +208,10 @@ object Vi : Strings {
     override fun sleepSummary(avgMinutes: Int, days: Int) =
         if (days == 0) "Chưa ghi giấc ngủ nào trong khoảng này." else "Trung bình ${durationText(avgMinutes)} mỗi ngày trong $days ngày có ghi"
     override val avg = "TB"
+    override val monthly = "Theo tháng"; override val milkByMonth = "Sữa trung bình mỗi ngày theo tháng (ml)"
+    override val diapersByMonth = "Bỉm trung bình mỗi ngày theo tháng"; override val sleepByMonth = "Giờ ngủ trung bình mỗi ngày theo tháng"
+    override fun monthNote(month: String, value: String, days: Int) = "Tháng $month: $value mỗi ngày ($days ngày có ghi)"
+    override val noMonthData = "Chưa có dữ liệu trong 12 tháng qua."
     override val settings = "Cài đặt"; override val language = "Ngôn ngữ"
     override val sheetSync = "Đồng bộ Google Sheet"
     override val sheetSyncInfo = "Chia sẻ nhật ký giữa các điện thoại qua Google Sheet của bạn (mỗi tháng một tab). Dùng cùng link và mật khẩu trên mọi máy."

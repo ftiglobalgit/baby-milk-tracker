@@ -2,7 +2,9 @@ package com.babytracker.milk.data
 
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
+import kotlin.math.roundToInt
 
 data class DayStat(
     val date: LocalDate,
@@ -72,4 +74,32 @@ fun dailyStats(
         d = d.plusDays(1)
     }
     return out
+}
+
+/**
+ * Per-month daily averages. Each average only counts the days of that month that have
+ * entries of that kind, so a month with a few unlogged days is not dragged down.
+ * Diaper averages are in tenths (72 = 7.2 a day). Leading months with no data are dropped.
+ */
+data class MonthStat(
+    val month: YearMonth,
+    val avgMl: Int, val mlDays: Int,
+    val avgPee10: Int, val avgPoop10: Int, val diaperDays: Int,
+    val avgSleep: Int, val sleepDays: Int,
+)
+
+fun monthlyAverages(days: List<DayStat>): List<MonthStat> {
+    val months = days.groupBy { YearMonth.from(it.date) }.toSortedMap().map { (m, ds) ->
+        val fed = ds.filter { it.feedings > 0 }
+        val dia = ds.filter { it.pee + it.poop > 0 }
+        val slept = ds.filter { it.sleepMinutes > 0 }
+        fun avg(list: List<DayStat>, scale: Int, f: (DayStat) -> Int) =
+            if (list.isEmpty()) 0 else (list.sumOf(f) * scale.toDouble() / list.size).roundToInt()
+        MonthStat(
+            m, avg(fed, 1) { it.totalMl }, fed.size,
+            avg(dia, 10) { it.pee }, avg(dia, 10) { it.poop }, dia.size,
+            avg(slept, 1) { it.sleepMinutes }, slept.size,
+        )
+    }
+    return months.dropWhile { it.mlDays == 0 && it.diaperDays == 0 && it.sleepDays == 0 }
 }

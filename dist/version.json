@@ -1,6 +1,6 @@
 {
-  "versionCode": 7,
-  "versionName": "3.4",
+  "versionCode": 8,
+  "versionName": "3.5",
   "apk": "https://github.com/ftiglobalgit/baby-milk-tracker/raw/main/dist/BabyMilkTracker.apk",
-  "notes": "Sửa lỗi tổng giờ ngủ vượt 24h (giấc ngủ chồng nhau). Khoảng (~) cho lượng sữa, giờ pha sữa với hạn dùng, cữ ăn theo khoảng giờ (15-16h)."
+  "notes": "Biểu đồ: thêm tab Theo tháng (trung bình mỗi ngày của từng tháng: sữa, giấc ngủ, bỉm)."
 }

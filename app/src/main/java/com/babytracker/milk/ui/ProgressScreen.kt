@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -38,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.babytracker.milk.data.DayStat
+import com.babytracker.milk.data.monthlyAverages
 import java.time.format.DateTimeFormatter
 import kotlin.math.ceil
 import kotlin.math.max
@@ -59,10 +61,16 @@ fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(t.progress, style = MaterialTheme.typography.headlineSmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
             listOf(7, 14, 30, 90).forEach { d ->
                 FilterChip(selected = range == d, onClick = { vm.chartDays.value = d }, label = { Text(t.days(d)) })
             }
+            FilterChip(selected = range == TrackerViewModel.MONTHLY, onClick = { vm.chartDays.value = TrackerViewModel.MONTHLY },
+                label = { Text(t.monthly) })
+        }
+        if (range == TrackerViewModel.MONTHLY) {
+            MonthlyCharts(stats)
+            return@Column
         }
 
         Card(Modifier.fillMaxWidth()) {
@@ -137,6 +145,64 @@ private fun Legend(label: String, color: Color) {
     }
 }
 
+private val monthLabel = DateTimeFormatter.ofPattern("M/yy")
+
+private fun tenths(v: Int) = if (v % 10 == 0) "${v / 10}" else "%.1f".format(v / 10f)
+
+/** One bar per calendar month: the average day of that month. */
+@Composable
+private fun MonthlyCharts(daily: List<DayStat>) {
+    val t = LocalStrings.current
+    val months = monthlyAverages(daily)
+    if (months.isEmpty()) {
+        Text(t.noMonthData, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    // Reuse the day chart: one "day" per month, dated the 1st, holding that month's averages.
+    val bars = months.map {
+        DayStat(it.month.atDay(1), totalMl = it.avgMl, feedings = it.mlDays, pee = it.avgPee10, poop = it.avgPoop10,
+            sleepMinutes = it.avgSleep)
+    }
+    val cur = months.last()
+    val curName = cur.month.atDay(1).format(monthLabel)
+    val note = @Composable { text: String ->
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    val xLabel = { d: java.time.LocalDate -> d.format(monthLabel) }
+
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Text(t.milkByMonth, style = MaterialTheme.typography.titleMedium)
+            note(t.monthNote(curName, "${cur.avgMl} ml", cur.mlDays))
+            Spacer(Modifier.height(12.dp))
+            BarChart(bars, listOf(MaterialTheme.colorScheme.primary to { s: DayStat -> s.totalMl }), null, true, xLabel = xLabel)
+        }
+    }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Text(t.diapersByMonth, style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(vertical = 4.dp)) {
+                Legend(t.pee, PeeColor)
+                Legend(t.poop, PoopColor)
+            }
+            note(t.monthNote(curName, "${tenths(cur.avgPee10)} ${t.pee.lowercase()}, ${tenths(cur.avgPoop10)} ${t.poop.lowercase()}", cur.diaperDays))
+            Spacer(Modifier.height(12.dp))
+            BarChart(bars, listOf(PeeColor to { s: DayStat -> s.pee }, PoopColor to { s: DayStat -> s.poop }), null, true,
+                format = ::tenths, xLabel = xLabel)
+        }
+    }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Text(t.sleepByMonth, style = MaterialTheme.typography.titleMedium)
+            note(t.monthNote(curName, durationText(cur.avgSleep), cur.sleepDays))
+            Spacer(Modifier.height(12.dp))
+            BarChart(bars, listOf(SleepColor to { s: DayStat -> s.sleepMinutes }), null, true,
+                format = { m -> durationText(m) },
+                axisFormat = { m -> if (m % 60 == 0) "${m / 60}h" else "%.1fh".format(m / 60f) }, hours = true, xLabel = xLabel)
+        }
+    }
+}
+
 /** Grouped bar chart, one group per day, one bar per series. */
 @Composable
 private fun BarChart(
@@ -147,6 +213,7 @@ private fun BarChart(
     format: (Int) -> String = { "$it" },
     axisFormat: (Int) -> String = format,
     hours: Boolean = false,
+    xLabel: (java.time.LocalDate) -> String = { it.format(shortDate) },
 ) {
     val t = LocalStrings.current
     val measurer = rememberTextMeasurer()
@@ -200,7 +267,7 @@ private fun BarChart(
             }
             // x labels: show the most recent day and every Nth day before it
             if ((stats.size - 1 - i) % labelEvery == 0) {
-                val lbl = measurer.measure(s.date.format(shortDate), labelStyle)
+                val lbl = measurer.measure(xLabel(s.date), labelStyle)
                 drawText(lbl, topLeft = Offset(leftPad + slot * i + slot / 2f - lbl.size.width / 2f, size.height - lbl.size.height))
             }
         }
