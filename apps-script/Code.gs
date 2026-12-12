@@ -611,7 +611,7 @@ const PAGE_HTML = String.raw`<!DOCTYPE html>
 <div id="modal" class="modal hidden"><div class="sheet" id="sheet"></div></div>
 
 <script>
-var WEB_VERSION = '4.0';
+var WEB_VERSION = '4.0.1';
 var PAGE_SRC = '__PAGE_SRC__'; // where the server got this page: GitHub or built-in (reason)
 var NEEDS_API = 1; // must be <= API_VERSION in Code.gs
 var EXEC_URL = '__EXEC_URL__'; // filled in by the script when the page is served
@@ -629,9 +629,9 @@ var T = {
     logDiaper:'Log diaper', editDiaper:'Edit diaper', logSleep:'Log sleep', editSleep:'Edit sleep', start:'Fell asleep', end:'Woke up', still:'Still asleep',
     mlMilk:function(n,a){return (a?'about ':'')+n+' ml milk';}, approx:'About (not exact)', period:'Over a period', until:'Until',
     prep:'Milk prepared', prepNow:'Just made', addPrep:'+ Add time', logPrep:'Log milk prep', editPrep:'Edit milk prep', prepE:'Milk prepared',
-    prepAt:function(t){return 'Prepared at '+t;}, touched:function(t){return 'Baby has touched the bottle ('+t+')';}, touchedBox:'Baby has touched the bottle', awake:'Awake', sleepBtn:'Sleep', wakeBtn:'Awake', asleepAgo:function(d){return 'Asleep · '+d+' ago';}, awakeAgo:function(d){return 'Awake · '+d+' ago';}, feedTime:'Finished at',
+    prepAt:function(t){return 'Prepared at '+t;}, touched:function(t){return 'Baby started drinking ('+t+')';}, touchedBox:'Baby started drinking', awake:'Awake', sleepBtn:'Sleep', wakeBtn:'Awake', asleepAgo:function(d){return 'Asleep · '+d+' ago';}, awakeAgo:function(d){return 'Awake · '+d+' ago';}, feedTime:'Finished at',
     goodUntil:function(t,l){return 'Good until '+t+' ('+l+' left)';}, expired:function(t){return 'Expired at '+t+'. Throw it away.';},
-    noPrep:'No bottle prepared recently.', prepRule:'Usable 2h after preparing, or 1h after the baby starts drinking.', bf:function(s){return 'Breastfeed'+(s?' ('+({l:'left',r:'right',b:'left + right'})[s]+')':'');},
+    noPrep:'No bottle prepared recently.', prepRule:'Usable 2h after preparing, or 1h if the baby has started drinking.', bf:function(s){return 'Breastfeed'+(s?' ('+({l:'left',r:'right',b:'left + right'})[s]+')':'');},
     diaperE:function(k){return 'Diaper: '+({pee:'Pee',poop:'Poop',both:'Pee + poop'})[k];},
     sleepE:function(a,b,d){return b===a?'Fell asleep at '+a:b?'Sleep '+a+'–'+b+' ('+d+')':'Sleeping since '+a;},
     loading:'Loading…', saving:'Saving…', synced:function(t){return 'Synced at '+t;}, failed:function(e){return 'Not saved: '+e;},
@@ -654,9 +654,9 @@ var T = {
     logDiaper:'Ghi bỉm', editDiaper:'Sửa bỉm', logSleep:'Ghi giấc ngủ', editSleep:'Sửa giấc ngủ', start:'Bắt đầu ngủ', end:'Thức dậy', still:'Vẫn đang ngủ',
     mlMilk:function(n,a){return (a?'khoảng ':'')+n+' ml sữa';}, approx:'Khoảng (không chính xác)', period:'Trong một khoảng thời gian', until:'Đến',
     prep:'Pha sữa', prepNow:'Vừa pha', addPrep:'+ Thêm giờ pha', logPrep:'Ghi giờ pha sữa', editPrep:'Sửa giờ pha sữa', prepE:'Pha sữa',
-    prepAt:function(t){return 'Pha lúc '+t;}, touched:function(t){return 'Bé đã chạm miệng bình ('+t+')';}, touchedBox:'Bé đã chạm miệng bình', awake:'Dậy', sleepBtn:'Ngủ', wakeBtn:'Dậy', asleepAgo:function(d){return 'Đang ngủ · cách đây '+d;}, awakeAgo:function(d){return 'Đã dậy · cách đây '+d;}, feedTime:'Ăn xong lúc',
+    prepAt:function(t){return 'Pha lúc '+t;}, touched:function(t){return 'Bé đã uống dở ('+t+')';}, touchedBox:'Bé đã uống dở', awake:'Dậy', sleepBtn:'Ngủ', wakeBtn:'Dậy', asleepAgo:function(d){return 'Đang ngủ · cách đây '+d;}, awakeAgo:function(d){return 'Đã dậy · cách đây '+d;}, feedTime:'Ăn xong lúc',
     goodUntil:function(t,l){return 'Dùng được đến '+t+' (còn '+l+')';}, expired:function(t){return 'Hết hạn lúc '+t+'. Đổ bỏ.';},
-    noPrep:'Gần đây chưa pha bình nào.', prepRule:'Dùng được 2 tiếng sau khi pha, hoặc 1 tiếng sau khi bé chạm miệng vào bình.', bf:function(s){return 'Ti mẹ'+(s?' ('+({l:'trái',r:'phải',b:'trái + phải'})[s]+')':'');},
+    noPrep:'Gần đây chưa pha bình nào.', prepRule:'Dùng được 2 tiếng sau khi pha, hoặc 1 tiếng nếu bé đã uống dở.', bf:function(s){return 'Ti mẹ'+(s?' ('+({l:'trái',r:'phải',b:'trái + phải'})[s]+')':'');},
     diaperE:function(k){return 'Bỉm: '+({pee:'Tè',poop:'Ị',both:'Tè + ị'})[k];},
     sleepE:function(a,b,d){return b===a?'Ngủ lúc '+a:b?'Ngủ '+a+'–'+b+' ('+d+')':'Đang ngủ từ '+a;},
     loading:'Đang tải…', saving:'Đang lưu…', synced:function(t){return 'Đã đồng bộ lúc '+t;}, failed:function(e){return 'Chưa lưu được: '+e;},
@@ -724,12 +724,12 @@ function stats(d){
 }
 function ts(r, hm){ var p=r.date.split('-'), t=(hm||r.time).split(':'); return new Date(+p[0],p[1]-1,+p[2],+t[0],+t[1]).getTime(); }
 function fmtTime(ms){ var d=new Date(ms); return pad(d.getHours())+':'+pad(d.getMinutes()); }
-/** Latest prepared bottle: usable 2h after prep; once ticked "touched the bottle" (End column), 1h from then. */
+/** Latest prepared bottle: usable 2h after prep, or 1h after prep once ticked "started drinking" (End column). */
 function prepStatus(){
   var preps=S.rows.filter(function(r){return kind(r)==='prep';}).sort(function(a,b){return ts(b)-ts(a);});
   if (!preps.length) return null;
   var r=preps[0], p=ts(r), limit=p+2*3600e3, touched=r.end ? endTs(r) : null;
-  return { row:r, prep:p, touched:touched, expires: touched ? Math.min(limit, Math.max(touched,p)+3600e3) : limit };
+  return { row:r, prep:p, touched:touched, expires: touched ? p+3600e3 : limit };
 }
 /** End time of a row; earlier than its start means the next day. */
 function endTs(r){ var x=ts(r, r.end); return x < ts(r) ? x + 86400e3 : x; }

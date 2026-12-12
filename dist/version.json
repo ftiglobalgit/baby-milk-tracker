@@ -1,6 +1,6 @@
 {
-  "versionCode": 11,
-  "versionName": "4.0",
+  "versionCode": 12,
+  "versionName": "4.0.1",
   "apk": "https://github.com/ftiglobalgit/baby-milk-tracker/raw/main/dist/BoSip.apk",
-  "notes": "BoSip 4.0: tên và icon mới. Ngủ/Dậy dạng bật tắt. Pha sữa: tick \"Bé đã chạm miệng bình\" để còn 1 tiếng. Đồng bộ nhanh hơn khi không có thay đổi."
+  "notes": "Pha sữa: \"Bé đã uống dở\" — tick thì hạn dùng còn 1 tiếng sau khi pha, bỏ tick thì về lại 2 tiếng."
 }

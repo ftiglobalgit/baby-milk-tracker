@@ -77,9 +77,7 @@ object MilkRules {
     const val UNTOUCHED_MS = 2 * 60 * 60_000L
     const val AFTER_TOUCH_MS = 60 * 60_000L
 
-    /** Time the prepared milk must be thrown away: 2h after prep; once the baby touched the bottle, 1h after that (never later than 2h after prep). */
-    fun expiry(prep: Long, touchedAt: Long?): Long {
-        val untouched = prep + UNTOUCHED_MS
-        return if (touchedAt != null) minOf(untouched, maxOf(touchedAt, prep) + AFTER_TOUCH_MS) else untouched
-    }
+    /** Time the prepared milk must be thrown away: 2h after prep, or 1h after prep once ticked "baby started drinking". */
+    fun expiry(prep: Long, touchedAt: Long?): Long =
+        prep + if (touchedAt != null) AFTER_TOUCH_MS else UNTOUCHED_MS
 }

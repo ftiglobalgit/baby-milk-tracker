@@ -92,8 +92,8 @@ You only need to paste `Code.gs` again when the Sheet logic itself changes. To t
 ### Notes on the data (since 4.0)
 
 - A feeding's time is when the baby **finished** eating (parents log it afterwards, roughly).
-- `pha sữa` rows: Time = when the bottle was made, End = when the baby first touched the bottle
-  (ticked in the app). Usable 2h after making, or 1h after the tick, whichever is sooner.
+- `pha sữa` rows: Time = when the bottle was made, End = when "baby started drinking" was ticked
+  in the app. Usable 2h after making; once ticked, 1h after making (unticking gives the hour back).
 - Sync quick check: the script keeps a revision number (Script properties, `rev`) that changes on every
   change from the apps and on hand edits in the Sheet (`onEdit`). A phone with nothing to upload that
   already has the latest revision gets "unchanged" without the whole Sheet being read.

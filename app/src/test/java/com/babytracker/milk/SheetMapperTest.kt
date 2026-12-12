@@ -134,8 +134,8 @@ class NovemberLinesTest {
         val rules = com.babytracker.milk.data.MilkRules
         val prep = at(4, 10)
         assertEquals(at(4, 12), rules.expiry(prep, null))
-        assertEquals(at(4, 11, 30), rules.expiry(prep, at(4, 10, 30)))
-        assertEquals(at(4, 12), rules.expiry(prep, at(4, 11, 30))) // 1h after touch would pass the 2h limit
+        assertEquals(at(4, 11), rules.expiry(prep, at(4, 10, 30)))
+        assertEquals(at(4, 11), rules.expiry(prep, at(4, 11, 30))) // 1h after touch would pass the 2h limit
     }
 }
 

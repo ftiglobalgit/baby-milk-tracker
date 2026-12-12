@@ -25,7 +25,7 @@ class PrepTouchTest {
 
     @Test fun tickCutsCountdownToOneHour() {
         assertEquals(at(12), MilkRules.expiry(at(10), null))
-        assertEquals(at(11, 20), MilkRules.expiry(at(10), at(10, 20)))
-        assertEquals(at(12), MilkRules.expiry(at(10), at(11, 30)))
+        assertEquals(at(11), MilkRules.expiry(at(10), at(10, 20)))
+        assertEquals(at(11), MilkRules.expiry(at(10), at(11, 30)))
     }
 }
