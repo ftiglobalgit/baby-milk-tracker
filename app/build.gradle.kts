@@ -13,8 +13,8 @@ android {
         applicationId = "com.babytracker.milk"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "3.1"
+        versionCode = 5
+        versionName = "3.2"
     }
 
     signingConfigs {
@@ -72,4 +72,5 @@ dependencies {
     ksp("androidx.room:room-compiler:$room")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303") // real org.json for JVM unit tests
 }

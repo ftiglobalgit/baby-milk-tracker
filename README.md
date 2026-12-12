@@ -52,3 +52,9 @@ app/src/main/java/com/babytracker/milk/
 apps-script/Code.gs   script to paste into the Google Sheet (see docs/google-sheet-setup.md)
   ui/         Compose screens: Day view, Progress charts, dialogs, ViewModel
 ```
+
+## Publishing an update
+
+The app's **Settings > About > Check for updates** reads [`dist/version.json`](dist/version.json) on `main`.
+To publish: bump `versionCode` and `versionName` in `app/build.gradle.kts`, run `./gradlew assembleRelease`,
+copy `app/build/outputs/apk/release/app-release.apk` to `dist/BabyMilkTracker.apk`, update `dist/version.json`, and push.

@@ -31,6 +31,10 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.babytracker.milk.data.KeepParser
+import com.babytracker.milk.data.UpdateChecker
+import com.babytracker.milk.data.UpdateInfo
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -173,6 +177,30 @@ private fun AboutCard() {
                 style = MaterialTheme.typography.bodyMedium)
             Text(t.aboutText, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+            val scope = rememberCoroutineScope()
+            val uri = LocalUriHandler.current
+            val installed = PackageInfoCompat.getLongVersionCode(info)
+            var checking by remember { mutableStateOf(false) }
+            var latest by remember { mutableStateOf<UpdateInfo?>(null) }
+            var error by remember { mutableStateOf<String?>(null) }
+            OutlinedButton(enabled = !checking, onClick = {
+                checking = true; error = null; latest = null
+                scope.launch {
+                    try { latest = UpdateChecker.latest() } catch (e: Exception) { error = e.message ?: e.toString() }
+                    checking = false
+                }
+            }) { Text(if (checking) t.checking else t.checkUpdate) }
+            error?.let { Text(t.checkFailed(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            latest?.let { u ->
+                if (u.versionCode > installed) {
+                    Text(t.updateAvailable(u.versionName), color = MaterialTheme.colorScheme.primary)
+                    if (u.notes.isNotBlank()) Text(u.notes, style = MaterialTheme.typography.bodySmall)
+                    Button(onClick = { uri.openUri(u.apkUrl) }) { Text(t.download) }
+                } else {
+                    Text(t.upToDate, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
         }
     }
 }

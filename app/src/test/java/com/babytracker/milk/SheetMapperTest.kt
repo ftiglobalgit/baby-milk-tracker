@@ -77,3 +77,13 @@ class SleepAndSideTest {
         assertEquals(com.babytracker.milk.data.BreastSide.LEFT, r.feedings.single().side)
     }
 }
+
+class UpdateCheckerTest {
+    @Test
+    fun parsesVersionJson() {
+        val u = com.babytracker.milk.data.UpdateChecker.parse(
+            java.io.File("../dist/version.json").readText())
+        assertTrue(u.versionCode >= 5)
+        assertTrue(u.apkUrl.startsWith("https://"))
+    }
+}

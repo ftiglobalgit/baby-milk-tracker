@@ -50,6 +50,8 @@ interface Strings {
     val notUnderstood: String; fun andMore(n: Int): String
     fun imported(added: Int, dupes: Int): String
     val about: String; fun version(name: String, code: Long): String; val aboutText: String
+    val checkUpdate: String; val checking: String; val upToDate: String
+    fun updateAvailable(name: String): String; val download: String; fun checkFailed(e: String): String
 }
 
 /** "2h30" / "45m" */
@@ -126,6 +128,11 @@ object En : Strings {
     override val about = "About"
     override fun version(name: String, code: Long) = "Version $name (build $code)"
     override val aboutText = "Baby Milk Tracker: milk, breastfeeding, diapers and sleep. Data stays on the phone and in your own Google Sheet."
+    override val checkUpdate = "Check for updates"; override val checking = "Checking…"
+    override val upToDate = "You have the latest version."
+    override fun updateAvailable(name: String) = "Version $name is available."
+    override val download = "Download"
+    override fun checkFailed(e: String) = "Could not check: $e"
 }
 
 object Vi : Strings {
@@ -197,6 +204,11 @@ object Vi : Strings {
     override val about = "Thông tin"
     override fun version(name: String, code: Long) = "Phiên bản $name (bản dựng $code)"
     override val aboutText = "Baby Milk Tracker: sữa, ti mẹ, bỉm và giấc ngủ. Dữ liệu nằm trên điện thoại và Google Sheet của bạn."
+    override val checkUpdate = "Kiểm tra cập nhật"; override val checking = "Đang kiểm tra…"
+    override val upToDate = "Bạn đang dùng bản mới nhất."
+    override fun updateAvailable(name: String) = "Đã có phiên bản $name."
+    override val download = "Tải về"
+    override fun checkFailed(e: String) = "Không kiểm tra được: $e"
 }
 
 fun stringsFor(lang: Lang): Strings = if (lang == Lang.VI) Vi else En
