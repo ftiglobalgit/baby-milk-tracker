@@ -221,6 +221,8 @@ class SheetSync(private val db: AppDatabase, private val settings: SyncSettings)
             val code = conn.responseCode
             val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
                 ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+            if (code == 401 || code == 403) throw SyncException(
+                "Google asked to sign in (HTTP $code). In Apps Script, set the deployment's access to \"Anyone\" and deploy a new version.")
             if (code !in 200..299) throw SyncException("Sheet returned HTTP $code")
             return text
         } catch (e: java.io.IOException) {
