@@ -18,10 +18,19 @@ data class DayStat(
 fun sleepMinutesOn(sleeps: List<Sleep>, date: LocalDate, zone: ZoneId, now: Long = System.currentTimeMillis()): Int {
     val from = startOfDay(date, zone)
     val to = startOfDay(date.plusDays(1), zone)
-    return (sleeps.sumOf { s ->
-        val end = s.end ?: now
-        (minOf(end, to) - maxOf(s.start, from)).coerceAtLeast(0)
-    } / 60_000).toInt()
+    // Clip each sleep to the day, then merge overlaps so the same minute is never counted twice
+    // (e.g. two "still asleep" entries) and a day can never exceed 24h.
+    val parts = sleeps.mapNotNull { s ->
+        val a = maxOf(s.start, from); val b = minOf(s.end ?: maxOf(now, s.start), to)
+        if (b > a) a to b else null
+    }.sortedBy { it.first }
+    var total = 0L; var curA = -1L; var curB = -1L
+    for ((a, b) in parts) {
+        if (a > curB) { if (curB > curA) total += curB - curA; curA = a; curB = b }
+        else if (b > curB) curB = b
+    }
+    if (curB > curA) total += curB - curA
+    return (total / 60_000).toInt()
 }
 
 /** Epoch millis of 00:00 on [date] in [zone]. */

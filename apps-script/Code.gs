@@ -299,7 +299,7 @@ function rebuildSummaries_(rows) {
   var byTab = {};
   function dayOf(date) {
     var tab = byTab[tabName_(date)] = byTab[tabName_(date)] || {};
-    return tab[date] || (tab[date] = { ml: 0, approx: false, bottles: 0, breast: 0, sleep: 0, pee: 0, poop: 0, lines: {}, order: [] });
+    return tab[date] || (tab[date] = { ml: 0, approx: false, bottles: 0, breast: 0, sleep: 0, sleepParts: [], pee: 0, poop: 0, lines: {}, order: [] });
   }
   rows.slice().sort(function (a, b) { return (a.date + a.time).localeCompare(b.date + b.time); }).forEach(function (r) {
     var d = dayOf(r.date);
@@ -309,8 +309,8 @@ function rebuildSummaries_(rows) {
       var start = minutesOf_(r.time);
       if (r.end) {
         var end = minutesOf_(r.end);
-        if (end >= start) { d.sleep += end - start; }
-        else { d.sleep += 1440 - start; dayOf(nextDay_(r.date)).sleep += end; } // past midnight
+        if (end >= start) { d.sleepParts.push([start, end]); }
+        else { d.sleepParts.push([start, 1440]); dayOf(nextDay_(r.date)).sleepParts.push([0, end]); } // past midnight
       }
       // Sleep gets its own line: "13h-15h30 ngủ" (or "13h ngủ" while still asleep).
       var key = r.time + '#sleep';
@@ -346,6 +346,13 @@ function rebuildSummaries_(rows) {
     var totalFormats = [];
     Object.keys(days).sort().forEach(function (date) {
       var d = days[date];
+      // Merge overlapping sleeps so a day never counts the same minute twice.
+      d.sleep = 0;
+      var ca = -1, cb = -1;
+      d.sleepParts.sort(function (x, y) { return x[0] - y[0]; }).forEach(function (p) {
+        if (p[0] > cb) { if (cb > ca) d.sleep += cb - ca; ca = p[0]; cb = p[1]; } else if (p[1] > cb) cb = p[1];
+      });
+      if (cb > ca) d.sleep += cb - ca;
       var note = d.order.map(function (t) {
         if (/#(sleep|feed)/.test(t)) return d.lines[t][0];
         return keepTime_(t) + ' ' + d.lines[t].sort(function (a, b) { return rank(a) - rank(b); }).join(' + ');
@@ -493,7 +500,7 @@ const PAGE_HTML = String.raw`<!DOCTYPE html>
 <div id="modal" class="modal hidden"><div class="sheet" id="sheet"></div></div>
 
 <script>
-var WEB_VERSION = '3.3';
+var WEB_VERSION = '3.4';
 var EXEC_URL = '__EXEC_URL__'; // filled in by the script when the page is served
 // Storage can be blocked in some embedded/private browsers: fall back to memory.
 var store = (function(){ var mem={}; try { store.setItem('bmt_t','1'); localStorage.removeItem('bmt_t'); return localStorage; }
@@ -569,15 +576,22 @@ function breastType(sd){ return 'ti mẹ' + ({l:' trái', r:' phải', b:' trái
 
 /** Minutes of sleep inside the day d (00:00-24:00); ongoing sleep counts until now. */
 function sleepOn(d){
-  var total=0, today=todayISO(), now=new Date();
+  // Intervals in minutes relative to 00:00 of day d, clipped to [0,1440], then merged so overlaps count once.
+  var parts=[], today=todayISO(), now=new Date();
   S.rows.forEach(function(r){
     if (kind(r)!=='sleep') return;
     var s=mins(r.time), e;
     if (r.end) { e=mins(r.end); if (e<s) e+=1440; }
     else { if (r.date!==today && r.date!==addDays(today,-1)) return; e=(r.date===today?0:1440)+now.getHours()*60+now.getMinutes(); }
-    if (r.date===d) total += Math.max(0, Math.min(e,1440)-s);
-    else if (addDays(r.date,1)===d && e>1440) total += e-1440;
+    var off = r.date===d ? 0 : addDays(r.date,1)===d ? -1440 : null;
+    if (off===null) return;
+    var a=Math.max(0,s+off), b=Math.min(1440,e+off);
+    if (b>a) parts.push([a,b]);
   });
+  parts.sort(function(x,y){return x[0]-y[0];});
+  var total=0, ca=-1, cb=-1;
+  parts.forEach(function(p){ if (p[0]>cb){ if(cb>ca) total+=cb-ca; ca=p[0]; cb=p[1]; } else if (p[1]>cb) cb=p[1]; });
+  if (cb>ca) total+=cb-ca;
   return total;
 }
 function stats(d){

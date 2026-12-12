@@ -138,3 +138,25 @@ class NovemberLinesTest {
         assertEquals(at(4, 12), rules.expiry(prep, at(4, 11, 30))) // 1h after touch would pass the 2h limit
     }
 }
+
+class SleepOverlapTest {
+    private val zone = ZoneId.of("Asia/Ho_Chi_Minh")
+    private fun at(d: Int, h: Int, m: Int = 0) = LocalDateTime.of(2026, 12, d, h, m).atZone(zone).toInstant().toEpochMilli()
+
+    @Test
+    fun overlappingAndOngoingSleepsNeverExceedTheDay() {
+        val day = java.time.LocalDate.of(2026, 12, 12)
+        val sleeps = listOf(
+            com.babytracker.milk.data.Sleep(start = at(11, 20), end = null, uid = "a"),     // forgotten, still "asleep"
+            com.babytracker.milk.data.Sleep(start = at(12, 14, 28), end = null, uid = "b"), // current
+            com.babytracker.milk.data.Sleep(start = at(12, 13), end = at(12, 14), uid = "c"),
+        )
+        val m = com.babytracker.milk.data.sleepMinutesOn(sleeps, day, zone, now = at(12, 14, 47))
+        assertEquals(14 * 60 + 47, m) // 00:00-14:47 once, not 44h
+        val two = listOf(
+            com.babytracker.milk.data.Sleep(start = at(12, 13), end = at(12, 15), uid = "c"),
+            com.babytracker.milk.data.Sleep(start = at(12, 14), end = at(12, 16), uid = "d"),
+        )
+        assertEquals(180, com.babytracker.milk.data.sleepMinutesOn(two, day, zone, now = at(12, 20)))
+    }
+}
