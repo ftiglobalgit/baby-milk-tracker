@@ -84,6 +84,9 @@ function pageHtml_() {
  * permission to read the page from GitHub. It also clears the cache and logs which version it got.
  */
 function checkUpdate() {
+  // With Google's per-permission consent, the editor doesn't always ask for a newly needed
+  // permission; this asks for it explicitly (shows the "Authorization required" box if missing).
+  ScriptApp.requireScopes(ScriptApp.AuthMode.FULL, ['https://www.googleapis.com/auth/script.external_request']);
   try { CacheService.getScriptCache().remove('page_v' + API_VERSION); } catch (e) {}
   var html = pageHtml_();
   var v = /WEB_VERSION\s*=\s*'([^']+)'/.exec(html);
