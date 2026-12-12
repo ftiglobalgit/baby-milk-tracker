@@ -27,18 +27,20 @@ object KeepParser {
     data class Result(
         val feedings: List<Feeding>,
         val diapers: List<Diaper>,
+        val sleeps: List<Sleep>,
         val skipped: List<String>,
         val untimed: Int,
     )
 
     private val dateRe = Regex("""^(\d{1,2})\s*/\s*(\d{1,2})(?:\s*/\s*(\d{2,4}))?$""")
-    private val timeRe = Regex("""^(\d{1,2})\s*h(\d{1,2})?(?:\s*-\s*\d{1,2}\s*h\s*\d{0,2})?\s*:?\s*(.*)$""")
+    private val timeRe = Regex("""^(\d{1,2})\s*h(\d{1,2})?(?:\s*-\s*(\d{1,2})\s*h(\d{1,2})?)?\s*:?\s*(.*)$""")
     private val amountRe = Regex("""^(\d{1,4})\s*(ml)?\b""")
     private val bareNumberRe = Regex("""^(\d{1,4})\s*(ml)?$""")
 
     private val peeRe = Regex("""\bte\b""")
     private val poopRe = Regex("""\b(i|ia|cut|phan)\b""")
     private val breastRe = Regex("""\bti\s*me\b""")
+    private val sleepRe = Regex("""\bngu\b""")
 
     /** Lowercase, remove Vietnamese accents (đ -> d) so "bỉm tè" and "bim te" both match. */
     fun simplify(s: String): String =
@@ -49,6 +51,7 @@ object KeepParser {
     fun parse(text: String, zone: ZoneId, today: LocalDate = LocalDate.now(zone)): Result {
         val feedings = mutableListOf<Feeding>()
         val diapers = mutableListOf<Diaper>()
+        val sleeps = mutableListOf<Sleep>()
         val skipped = mutableListOf<String>()
         var untimed = 0
         var day: LocalDate? = null
@@ -96,10 +99,21 @@ object KeepParser {
                 val h = tm.groupValues[1].toInt()
                 val min = tm.groupValues[2].ifEmpty { "0" }.toInt()
                 if (h > 23 || min > 59) { skipped += raw.trim(); continue }
-                val rest = tm.groupValues[3]
+                val rest = tm.groupValues[5]
+                val endH = tm.groupValues[3].toIntOrNull()
+                val endMin = tm.groupValues[4].ifEmpty { "0" }.toInt()
                 val simple = simplify(rest)
                 val at = ts(currentDay, LocalTime.of(h, min))
 
+                if (sleepRe.containsMatchIn(simple)) {
+                    // "13h-15h30 ngủ" = sleep from 13:00 to 15:30 (end before start = next morning)
+                    val end = if (endH != null && endH <= 23 && endMin <= 59) {
+                        val t = LocalTime.of(endH, endMin)
+                        ts(if (t <= LocalTime.of(h, min)) currentDay.plusDays(1) else currentDay, t)
+                    } else null
+                    sleeps += Sleep(start = at, end = end)
+                    continue
+                }
                 val amount = amountRe.find(rest.trim())?.groupValues?.get(1)?.toInt()
                 val breast = breastRe.containsMatchIn(simple)
                 val pee = peeRe.containsMatchIn(simple)
@@ -110,7 +124,7 @@ object KeepParser {
                     feedings += Feeding(timestamp = at, amountMl = amount); used = true
                 }
                 if (breast) {
-                    feedings += Feeding(timestamp = at, amountMl = 0, breast = true); used = true
+                    feedings += Feeding(timestamp = at, amountMl = 0, breast = true, side = SheetMapper.sideOf(simple)); used = true
                 }
                 if (pee || poop) {
                     val type = when {
@@ -139,6 +153,6 @@ object KeepParser {
 
             skipped += raw.trim()
         }
-        return Result(feedings, diapers, skipped, untimed)
+        return Result(feedings, diapers, sleeps, skipped, untimed)
     }
 }

@@ -42,7 +42,7 @@ class KeepParserTest {
     @Test
     fun parsesDecemberNote() {
         val r = KeepParser.parse(december, zone, today)
-        val stats = dailyStats(r.feedings, r.diapers, LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 2), zone)
+        val stats = dailyStats(r.feedings, r.diapers, emptyList(), LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 2), zone)
         assertEquals(500, stats[0].totalMl)
         assertEquals(520, stats[1].totalMl)
         assertEquals(2, stats[0].pee)

@@ -46,6 +46,7 @@ private val shortDate = DateTimeFormatter.ofPattern("d/M")
 
 @Composable
 fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
+    val t = LocalStrings.current
     val stats by vm.history.collectAsStateWithLifecycle()
     val range by vm.chartDays.collectAsStateWithLifecycle()
 
@@ -57,21 +58,19 @@ fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("Progress", style = MaterialTheme.typography.headlineSmall)
+        Text(t.progress, style = MaterialTheme.typography.headlineSmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(7, 14, 30, 90).forEach { d ->
-                FilterChip(selected = range == d, onClick = { vm.chartDays.value = d }, label = { Text("$d days") })
+                FilterChip(selected = range == d, onClick = { vm.chartDays.value = d }, label = { Text(t.days(d)) })
             }
         }
 
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
-                Text("Milk per day (ml)", style = MaterialTheme.typography.titleMedium)
+                Text(t.milkPerDay, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    if (loggedDays.isEmpty()) "No feedings logged in this period yet."
-                    else "Average $avg ml/day over ${loggedDays.size} logged day" +
-                        (if (loggedDays.size == 1) "" else "s") +
-                        (best?.let { ", highest ${it.totalMl} ml on ${it.date.format(shortDate)}" } ?: ""),
+                    if (loggedDays.isEmpty()) t.noFeedings
+                    else t.milkSummary(avg, loggedDays.size, best?.totalMl, best?.date?.format(shortDate)),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -87,14 +86,14 @@ fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
 
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
-                Text("Diapers per day", style = MaterialTheme.typography.titleMedium)
+                Text(t.diapersPerDay, style = MaterialTheme.typography.titleMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(vertical = 4.dp)) {
-                    Legend("Pee", PeeColor)
-                    Legend("Poop", PoopColor)
+                    Legend(t.pee, PeeColor)
+                    Legend(t.poop, PoopColor)
                 }
                 val totPee = stats.sumOf { it.pee }
                 val totPoop = stats.sumOf { it.poop }
-                Text("$totPee pee, $totPoop poop in the last $range days",
+                Text(t.diaperSummary(totPee, totPoop, range),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(12.dp))
@@ -103,6 +102,26 @@ fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
                     series = listOf(PeeColor to { s: DayStat -> s.pee }, PoopColor to { s: DayStat -> s.poop }),
                     average = null,
                     showValues = stats.size <= 14,
+                )
+            }
+        }
+
+        val sleptDays = stats.filter { it.sleepMinutes > 0 }
+        val avgSleep = if (sleptDays.isEmpty()) 0 else sleptDays.sumOf { it.sleepMinutes } / sleptDays.size
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                Text(t.sleepPerDay, style = MaterialTheme.typography.titleMedium)
+                Text(t.sleepSummary(avgSleep, sleptDays.size), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(12.dp))
+                BarChart(
+                    stats = stats,
+                    series = listOf(SleepColor to { s: DayStat -> s.sleepMinutes }),
+                    average = avgSleep.takeIf { it > 0 },
+                    showValues = stats.size <= 14,
+                    format = { m -> durationText(m) },
+                    axisFormat = { m -> if (m % 60 == 0) "${m / 60}h" else "%.1fh".format(m / 60f) },
+                    hours = true,
                 )
             }
         }
@@ -125,7 +144,11 @@ private fun BarChart(
     series: List<Pair<Color, (DayStat) -> Int>>,
     average: Int?,
     showValues: Boolean,
+    format: (Int) -> String = { "$it" },
+    axisFormat: (Int) -> String = format,
+    hours: Boolean = false,
 ) {
+    val t = LocalStrings.current
     val measurer = rememberTextMeasurer()
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
     val gridColor = MaterialTheme.colorScheme.outlineVariant
@@ -135,7 +158,7 @@ private fun BarChart(
     Canvas(Modifier.fillMaxWidth().height(220.dp)) {
         if (stats.isEmpty()) return@Canvas
         val rawMax = stats.maxOf { s -> series.maxOf { it.second(s) } }
-        val maxVal = niceMax(max(rawMax, average ?: 0))
+        val maxVal = if (hours) niceHours(max(rawMax, average ?: 0)) else niceMax(max(rawMax, average ?: 0))
         val leftPad = 36.dp.toPx()
         val bottomPad = 18.dp.toPx()
         val topPad = 14.dp.toPx()
@@ -147,8 +170,8 @@ private fun BarChart(
             val v = maxVal * i / 4
             val y = topPad + chartH - chartH * i / 4f
             drawLine(gridColor, Offset(leftPad, y), Offset(size.width, y), strokeWidth = 1f)
-            val t = measurer.measure("$v", labelStyle)
-            drawText(t, topLeft = Offset(leftPad - t.size.width - 4.dp.toPx(), y - t.size.height / 2f))
+            val lbl = measurer.measure(axisFormat(v), labelStyle)
+            drawText(lbl, topLeft = Offset(leftPad - lbl.size.width - 4.dp.toPx(), y - lbl.size.height / 2f))
         }
 
         val slot = chartW / stats.size
@@ -168,17 +191,17 @@ private fun BarChart(
                         size = Size(barW - 2f, h), cornerRadius = CornerRadius(3.dp.toPx()),
                     )
                     if (showValues) {
-                        val t = measurer.measure("$v", labelStyle.copy(fontSize = 9.sp, fontWeight = FontWeight.Medium))
-                        if (t.size.width <= barW + slot * 0.3f) {
-                            drawText(t, topLeft = Offset(x + barW / 2f - t.size.width / 2f, topPad + chartH - h - t.size.height))
+                        val lbl = measurer.measure(format(v), labelStyle.copy(fontSize = 9.sp, fontWeight = FontWeight.Medium))
+                        if (lbl.size.width <= barW + slot * 0.3f) {
+                            drawText(lbl, topLeft = Offset(x + barW / 2f - lbl.size.width / 2f, topPad + chartH - h - lbl.size.height))
                         }
                     }
                 }
             }
             // x labels: show the most recent day and every Nth day before it
             if ((stats.size - 1 - i) % labelEvery == 0) {
-                val t = measurer.measure(s.date.format(shortDate), labelStyle)
-                drawText(t, topLeft = Offset(leftPad + slot * i + slot / 2f - t.size.width / 2f, size.height - t.size.height))
+                val lbl = measurer.measure(s.date.format(shortDate), labelStyle)
+                drawText(lbl, topLeft = Offset(leftPad + slot * i + slot / 2f - lbl.size.width / 2f, size.height - lbl.size.height))
             }
         }
 
@@ -186,10 +209,16 @@ private fun BarChart(
             val y = topPad + chartH - chartH * a / maxVal
             drawLine(avgColor, Offset(leftPad, y), Offset(size.width, y), strokeWidth = 2.dp.toPx(),
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)))
-            val t = measurer.measure("avg $a", labelStyle.copy(color = avgColor, fontWeight = FontWeight.Bold))
-            drawText(t, topLeft = Offset(size.width - t.size.width, y - t.size.height))
+            val lbl = measurer.measure("${t.avg} ${format(a)}", labelStyle.copy(color = avgColor, fontWeight = FontWeight.Bold))
+            drawText(lbl, topLeft = Offset(size.width - lbl.size.width, y - lbl.size.height))
         }
     }
+}
+
+/** Axis maximum for minutes, in whole hours divisible by 4 (4h, 8h, 12h, ...). */
+private fun niceHours(minutes: Int): Int {
+    val h = ceil(minutes / 60.0).toInt().coerceAtLeast(1)
+    return ((h + 3) / 4) * 4 * 60
 }
 
 /** Rounds the axis maximum up to a tidy number divisible by 4. */

@@ -9,6 +9,8 @@ import com.babytracker.milk.data.Diaper
 import com.babytracker.milk.data.DiaperType
 import com.babytracker.milk.data.Feeding
 import com.babytracker.milk.data.KeepParser
+import com.babytracker.milk.data.Sleep
+import com.babytracker.milk.data.sleepMinutesOn
 import com.babytracker.milk.data.SheetSync
 import com.babytracker.milk.data.SyncSettings
 import com.babytracker.milk.data.dailyStats
@@ -30,7 +32,9 @@ data class DayState(
     val date: LocalDate,
     val feedings: List<Feeding> = emptyList(),
     val diapers: List<Diaper> = emptyList(),
+    val sleeps: List<Sleep> = emptyList(),
 ) {
+    fun sleepMinutes(zone: ZoneId) = sleepMinutesOn(sleeps, date, zone)
     val totalMl get() = feedings.sumOf { it.amountMl }
     val bottles get() = feedings.count { !it.breast }
     val breastfeeds get() = feedings.count { it.breast }
@@ -50,6 +54,7 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
     private val db = AppDatabase.get(app)
     private val feedingDao = db.feedingDao()
     private val diaperDao = db.diaperDao()
+    private val sleepDao = db.sleepDao()
     private val zone: ZoneId get() = ZoneId.systemDefault()
     val settings = SyncSettings(app)
     private val sheetSync = SheetSync(db, settings)
@@ -60,11 +65,21 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
     /** Text shared from Google Keep into the app, waiting on the import screen. */
     val sharedText = MutableStateFlow<String?>(null)
 
+    private val prefs = app.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE)
+    val lang = MutableStateFlow(
+        prefs.getString("lang", null)?.let { runCatching { Lang.valueOf(it) }.getOrNull() }
+            ?: if (java.util.Locale.getDefault().language == "vi") Lang.VI else Lang.EN
+    )
+    fun setLang(l: Lang) { lang.value = l; prefs.edit().putString("lang", l.name).apply() }
+
+    val ongoingSleep: StateFlow<Sleep?> = sleepDao.ongoing()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     val day: StateFlow<DayState> = selectedDate.flatMapLatest { date ->
         val from = startOfDay(date, zone)
         val to = startOfDay(date.plusDays(1), zone)
-        combine(feedingDao.between(from, to), diaperDao.between(from, to)) { f, d ->
-            DayState(date, f, d)
+        combine(feedingDao.between(from, to), diaperDao.between(from, to), sleepDao.overlapping(from, to)) { f, d, s ->
+            DayState(date, f, d, s)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DayState(LocalDate.now()))
 
@@ -73,8 +88,8 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
         val fromDate = toDate.minusDays(days - 1L)
         val from = startOfDay(fromDate, zone)
         val to = startOfDay(toDate.plusDays(1), zone)
-        combine(feedingDao.between(from, to), diaperDao.between(from, to)) { f, d ->
-            dailyStats(f, d, fromDate, toDate, zone)
+        combine(feedingDao.between(from, to), diaperDao.between(from, to), sleepDao.overlapping(from, to)) { f, d, s ->
+            dailyStats(f, d, s, fromDate, toDate, zone)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -106,6 +121,19 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
         else diaperDao.hardDelete(diaper.id)
         syncSoon()
     }
+
+    fun saveSleep(sleep: Sleep) = viewModelScope.launch {
+        sleepDao.upsert(sleep.copy(start = sleep.start.toMinute(), end = sleep.end?.toMinute(),
+            updatedAt = System.currentTimeMillis(), dirty = true))
+        syncSoon()
+    }
+    fun deleteSleep(sleep: Sleep) = viewModelScope.launch {
+        if (settings.configured) sleepDao.update(sleep.copy(deleted = true, dirty = true, updatedAt = System.currentTimeMillis()))
+        else sleepDao.hardDelete(sleep.id)
+        syncSoon()
+    }
+    fun fellAsleepNow() = saveSleep(Sleep(start = System.currentTimeMillis()))
+    fun wokeUpNow() { ongoingSleep.value?.let { saveSleep(it.copy(end = System.currentTimeMillis())) } }
 
     // ---- Google Sheet sync ----
 
@@ -153,10 +181,13 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
         val existingD = diaperDao.all().filter { !it.deleted }.map { it.timestamp to it.type }.toHashSet()
         val newF = result.feedings.filter { existingF.add(Triple(it.timestamp, it.amountMl, it.breast)) }
         val newD = result.diapers.filter { existingD.add(it.timestamp to it.type) }
+        val existingS = sleepDao.all().filter { !it.deleted }.map { it.start }.toHashSet()
+        val newS = result.sleeps.filter { existingS.add(it.start) }
         feedingDao.insertAll(newF)
         diaperDao.insertAll(newD)
-        val added = newF.size + newD.size
-        onDone(added, result.feedings.size + result.diapers.size - added)
+        sleepDao.insertAll(newS)
+        val added = newF.size + newD.size + newS.size
+        onDone(added, result.feedings.size + result.diapers.size + result.sleeps.size - added)
         syncSoon()
     }
 }

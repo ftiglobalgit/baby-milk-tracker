@@ -7,10 +7,11 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [Feeding::class, Diaper::class], version = 2, exportSchema = false)
+@Database(entities = [Feeding::class, Diaper::class, Sleep::class], version = 3, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun feedingDao(): FeedingDao
     abstract fun diaperDao(): DiaperDao
+    abstract fun sleepDao(): SleepDao
 
     companion object {
         @Volatile private var instance: AppDatabase? = null
@@ -31,13 +32,26 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v2 -> v3: breastfeeding side and sleep log. */
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE feedings ADD COLUMN side TEXT")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS sleeps (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "start INTEGER NOT NULL, `end` INTEGER, uid TEXT NOT NULL, updatedAt INTEGER NOT NULL, " +
+                        "dirty INTEGER NOT NULL, deleted INTEGER NOT NULL)"
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_sleeps_uid ON sleeps (uid)")
+            }
+        }
+
         fun get(context: Context): AppDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
                     "baby_tracker.db",
-                ).addMigrations(MIGRATION_1_2).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
             }
     }
 }

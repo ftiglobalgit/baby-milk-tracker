@@ -11,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -23,9 +24,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.babytracker.milk.data.KeepParser
 import java.time.Instant
@@ -36,18 +39,38 @@ private const val SETUP_URL = "https://github.com/ftiglobalgit/baby-milk-tracker
 
 @Composable
 fun SettingsScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
+    val t = LocalStrings.current
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("Settings", style = MaterialTheme.typography.headlineSmall)
+        Text(t.settings, style = MaterialTheme.typography.headlineSmall)
+        LanguageCard(vm)
         SheetCard(vm)
         ImportCard(vm)
+        AboutCard()
+    }
+}
+
+@Composable
+private fun LanguageCard(vm: TrackerViewModel) {
+    val t = LocalStrings.current
+    val lang by vm.lang.collectAsStateWithLifecycle()
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(t.language, style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Lang.entries.forEach { l ->
+                    FilterChip(selected = lang == l, onClick = { vm.setLang(l) }, label = { Text(l.label) })
+                }
+            }
+        }
     }
 }
 
 @Composable
 private fun SheetCard(vm: TrackerViewModel) {
+    val t = LocalStrings.current
     val sync by vm.sync.collectAsStateWithLifecycle()
     var url by remember { mutableStateOf(vm.settings.url) }
     var key by remember { mutableStateOf(vm.settings.key) }
@@ -55,29 +78,27 @@ private fun SheetCard(vm: TrackerViewModel) {
 
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Google Sheet sync", style = MaterialTheme.typography.titleMedium)
-            Text("Share Bo's log between phones through your own Google Sheet (one tab per month). " +
-                "Use the same link and password on every phone.",
-                style = MaterialTheme.typography.bodyMedium)
-            TextButton(onClick = { uri.openUri(SETUP_URL) }) { Text("How to set up the Google Sheet") }
-            OutlinedTextField(url, { url = it }, label = { Text("Web app URL") },
+            Text(t.sheetSync, style = MaterialTheme.typography.titleMedium)
+            Text(t.sheetSyncInfo, style = MaterialTheme.typography.bodyMedium)
+            TextButton(onClick = { uri.openUri(SETUP_URL) }) { Text(t.howToSetUp) }
+            OutlinedTextField(url, { url = it }, label = { Text(t.webAppUrl) },
                 placeholder = { Text("https://script.google.com/macros/s/.../exec") },
                 singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(key, { key = it }, label = { Text("Password (SECRET in the script)") },
+            OutlinedTextField(key, { key = it }, label = { Text(t.password) },
                 singleLine = true, visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth())
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { vm.saveSyncSettings(url, key) },
-                    enabled = url.trim().startsWith("https://") && key.isNotBlank()) { Text("Save and sync") }
-                if (sync.configured) OutlinedButton(onClick = { vm.disconnectSync(); url = ""; key = "" }) { Text("Disconnect") }
+                    enabled = url.trim().startsWith("https://") && key.isNotBlank()) { Text(t.saveAndSync) }
+                if (sync.configured) OutlinedButton(onClick = { vm.disconnectSync(); url = ""; key = "" }) { Text(t.disconnect) }
             }
             val status = when {
-                !sync.configured -> "Not connected. Entries are saved on this phone only."
-                sync.running -> "Syncing..."
-                sync.error != null -> "Last sync failed: ${sync.error}"
-                sync.lastSync > 0 -> "Last synced " + Instant.ofEpochMilli(sync.lastSync)
-                    .atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("d MMM HH:mm"))
-                else -> "Not synced yet"
+                !sync.configured -> t.notConnected
+                sync.running -> t.syncingDots
+                sync.error != null -> t.lastSyncFailed(sync.error!!)
+                sync.lastSync > 0 -> t.lastSynced(Instant.ofEpochMilli(sync.lastSync)
+                    .atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("d/M HH:mm")))
+                else -> t.notSyncedYet
             }
             Text(status, style = MaterialTheme.typography.bodySmall,
                 color = if (sync.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -87,6 +108,7 @@ private fun SheetCard(vm: TrackerViewModel) {
 
 @Composable
 private fun ImportCard(vm: TrackerViewModel) {
+    val t = LocalStrings.current
     val shared by vm.sharedText.collectAsStateWithLifecycle()
     var text by remember { mutableStateOf("") }
     var preview by remember { mutableStateOf<KeepParser.Result?>(null) }
@@ -98,45 +120,59 @@ private fun ImportCard(vm: TrackerViewModel) {
 
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Import from Google Keep", style = MaterialTheme.typography.titleMedium)
-            Text("In Keep, open a note, tap ⋮ > Send > Baby Milk Tracker. Or copy the note text and paste it here. " +
-                "Format: a date line like 1/12, then lines like \"2h40 20ml + bỉm tè\", \"3h ti mẹ\", \"bỉm ị\". " +
-                "Entries already in the app are skipped, so importing the same note twice is safe.",
-                style = MaterialTheme.typography.bodyMedium)
+            Text(t.importKeep, style = MaterialTheme.typography.titleMedium)
+            Text(t.importKeepInfo, style = MaterialTheme.typography.bodyMedium)
             OutlinedTextField(text, { text = it; preview = null; message = null },
-                label = { Text("Keep note text") },
+                label = { Text(t.keepText) },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 260.dp))
-            OutlinedButton(onClick = { preview = vm.parseKeep(text) }, enabled = text.isNotBlank()) { Text("Preview") }
+            OutlinedButton(onClick = { preview = vm.parseKeep(text) }, enabled = text.isNotBlank()) { Text(t.preview) }
 
             preview?.let { r ->
-                val days = (r.feedings.map { it.timestamp } + r.diapers.map { it.timestamp })
-                    .map { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate() }.distinct().sorted()
+                val zone = ZoneId.systemDefault()
+                val days = (r.feedings.map { it.timestamp } + r.diapers.map { it.timestamp } + r.sleeps.map { it.start })
+                    .map { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }.distinct().sorted()
+                val f = DateTimeFormatter.ofPattern("d/M/yyyy")
                 val bottles = r.feedings.filter { !it.breast }
                 Text(
-                    "Found ${days.size} day(s)" +
-                        (if (days.isNotEmpty()) " from ${days.first().format(DateTimeFormatter.ofPattern("d/M/yyyy"))} to ${days.last().format(DateTimeFormatter.ofPattern("d/M/yyyy"))}" else "") +
-                        ": ${bottles.size} bottles (${bottles.sumOf { it.amountMl }} ml), " +
-                        "${r.feedings.count { it.breast }} breastfeeds, ${r.diapers.size} diapers." +
-                        (if (r.untimed > 0) " ${r.untimed} amount(s) had no time and are placed at 12:00." else ""),
+                    t.importPreview(days.size, if (days.isNotEmpty()) "${days.first().format(f)} – ${days.last().format(f)}" else null,
+                        bottles.size, bottles.sumOf { it.amountMl }, r.feedings.count { it.breast },
+                        r.diapers.size, r.sleeps.size, r.untimed),
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 if (r.skipped.isNotEmpty()) {
-                    Text("Lines not understood (not imported):\n" + r.skipped.take(30).joinToString("\n") { "• $it" } +
-                        if (r.skipped.size > 30) "\n…and ${r.skipped.size - 30} more" else "",
+                    Text(t.notUnderstood + "\n" + r.skipped.take(30).joinToString("\n") { "• $it" } +
+                        if (r.skipped.size > 30) "\n" + t.andMore(r.skipped.size - 30) else "",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Button(
                     onClick = {
                         vm.importKeep(r) { added, dupes ->
-                            message = "Imported $added entries" + (if (dupes > 0) ", skipped $dupes already in the app" else "") + "."
+                            message = t.imported(added, dupes)
                             preview = null; text = ""
                         }
                     },
-                    enabled = r.feedings.isNotEmpty() || r.diapers.isNotEmpty(),
-                ) { Text("Import") }
+                    enabled = r.feedings.isNotEmpty() || r.diapers.isNotEmpty() || r.sleeps.isNotEmpty(),
+                ) { Text(t.import) }
             }
             message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+        }
+    }
+}
+
+@Composable
+private fun AboutCard() {
+    val t = LocalStrings.current
+    val context = LocalContext.current
+    val info = remember { context.packageManager.getPackageInfo(context.packageName, 0) }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(t.about, style = MaterialTheme.typography.titleMedium)
+            Text("Baby Milk Tracker", style = MaterialTheme.typography.bodyLarge)
+            Text(t.version(info.versionName ?: "?", PackageInfoCompat.getLongVersionCode(info)),
+                style = MaterialTheme.typography.bodyMedium)
+            Text(t.aboutText, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

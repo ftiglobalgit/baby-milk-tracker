@@ -10,7 +10,19 @@ data class DayStat(
     val feedings: Int,
     val pee: Int,
     val poop: Int,
+    val sleepMinutes: Int = 0,
+    val breastfeeds: Int = 0,
 )
+
+/** Minutes of [sleeps] that fall inside [date] (00:00 to 24:00). Ongoing sleeps count up to [now]. */
+fun sleepMinutesOn(sleeps: List<Sleep>, date: LocalDate, zone: ZoneId, now: Long = System.currentTimeMillis()): Int {
+    val from = startOfDay(date, zone)
+    val to = startOfDay(date.plusDays(1), zone)
+    return (sleeps.sumOf { s ->
+        val end = s.end ?: now
+        (minOf(end, to) - maxOf(s.start, from)).coerceAtLeast(0)
+    } / 60_000).toInt()
+}
 
 /** Epoch millis of 00:00 on [date] in [zone]. */
 fun startOfDay(date: LocalDate, zone: ZoneId): Long =
@@ -27,6 +39,7 @@ fun Long.toLocalDate(zone: ZoneId): LocalDate =
 fun dailyStats(
     feedings: List<Feeding>,
     diapers: List<Diaper>,
+    sleeps: List<Sleep> = emptyList(),
     from: LocalDate,
     to: LocalDate,
     zone: ZoneId,
@@ -41,7 +54,9 @@ fun dailyStats(
         out += DayStat(
             date = d,
             totalMl = f.sumOf { it.amountMl },
-            feedings = f.size,
+            breastfeeds = f.count { it.breast },
+            sleepMinutes = sleepMinutesOn(sleeps, d, zone),
+            feedings = f.count { !it.breast },
             pee = dp.count { it.type == DiaperType.PEE || it.type == DiaperType.BOTH },
             poop = dp.count { it.type == DiaperType.POOP || it.type == DiaperType.BOTH },
         )

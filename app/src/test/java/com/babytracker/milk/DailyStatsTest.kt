@@ -21,7 +21,7 @@ class DailyStatsTest {
             Feeding(timestamp = at("2026-12-10", "23:59"), amountMl = 50),
             Feeding(timestamp = at("2026-12-11", "00:00"), amountMl = 80),
         )
-        val stats = dailyStats(feedings, emptyList(), LocalDate.parse("2026-12-09"), LocalDate.parse("2026-12-11"), zone)
+        val stats = dailyStats(feedings, emptyList(), emptyList(), LocalDate.parse("2026-12-09"), LocalDate.parse("2026-12-11"), zone)
         assertEquals(listOf(0, 150, 80), stats.map { it.totalMl })
         assertEquals(listOf(0, 2, 1), stats.map { it.feedings })
     }
@@ -34,7 +34,7 @@ class DailyStatsTest {
             Diaper(timestamp = at(d, "09:00"), type = DiaperType.POOP),
             Diaper(timestamp = at(d, "10:00"), type = DiaperType.BOTH),
         )
-        val s = dailyStats(emptyList(), diapers, LocalDate.parse(d), LocalDate.parse(d), zone).single()
+        val s = dailyStats(emptyList(), diapers, emptyList(), LocalDate.parse(d), LocalDate.parse(d), zone).single()
         assertEquals(2, s.pee)
         assertEquals(2, s.poop)
     }

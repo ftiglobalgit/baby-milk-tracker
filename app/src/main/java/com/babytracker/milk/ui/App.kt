@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.CompositionLocalProvider
 
 val PeeColor = Color(0xFFE0A800)
 val PoopColor = Color(0xFF8D6E63)
@@ -39,7 +40,9 @@ fun App(vm: TrackerViewModel) {
     // Pull the latest data from the Sheet every time the app comes to the front.
     LifecycleEventEffect(Lifecycle.Event.ON_START) { vm.syncNow() }
 
-    MaterialTheme(colorScheme = colors) {
+    val lang by vm.lang.collectAsStateWithLifecycle()
+    val t = stringsFor(lang)
+    MaterialTheme(colorScheme = colors) { CompositionLocalProvider(LocalStrings provides t) {
         var tab by rememberSaveable { mutableIntStateOf(0) }
         val shared by vm.sharedText.collectAsStateWithLifecycle()
         LaunchedEffect(shared) { if (shared != null) tab = 2 }
@@ -49,15 +52,15 @@ fun App(vm: TrackerViewModel) {
                 NavigationBar {
                     NavigationBarItem(
                         selected = tab == 0, onClick = { tab = 0 },
-                        icon = { Icon(Icons.Filled.Today, null) }, label = { Text("Day") },
+                        icon = { Icon(Icons.Filled.Today, null) }, label = { Text(t.tabDay) },
                     )
                     NavigationBarItem(
                         selected = tab == 1, onClick = { tab = 1 },
-                        icon = { Icon(Icons.Filled.ShowChart, null) }, label = { Text("Progress") },
+                        icon = { Icon(Icons.Filled.ShowChart, null) }, label = { Text(t.tabProgress) },
                     )
                     NavigationBarItem(
                         selected = tab == 2, onClick = { tab = 2 },
-                        icon = { Icon(Icons.Filled.Settings, null) }, label = { Text("Settings") },
+                        icon = { Icon(Icons.Filled.Settings, null) }, label = { Text(t.tabSettings) },
                     )
                 }
             },
@@ -69,5 +72,5 @@ fun App(vm: TrackerViewModel) {
                 else -> SettingsScreen(vm, m)
             }
         }
-    }
+    } }
 }

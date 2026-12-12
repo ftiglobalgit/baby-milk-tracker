@@ -22,10 +22,11 @@ data class SheetRow(
     val type: String, // sữa / ti mẹ / bỉm tè / bỉm ị / bỉm tè + ị
     val ml: Int,
     val updated: Long,
+    val end: String = "", // HH:mm, only for sleep; earlier than time = next day
 ) {
     fun toJson() = JSONObject()
         .put("uid", uid).put("date", date).put("time", time)
-        .put("type", type).put("ml", ml).put("updated", updated)
+        .put("type", type).put("ml", ml).put("updated", updated).put("end", end)
 
     companion object {
         fun fromJson(o: JSONObject) = SheetRow(
@@ -35,6 +36,7 @@ data class SheetRow(
             type = o.optString("type"),
             ml = o.optInt("ml", 0),
             updated = o.optLong("updated", 0),
+            end = o.optString("end", ""),
         )
     }
 }
@@ -46,6 +48,21 @@ object SheetMapper {
     const val PEE = "bỉm tè"
     const val POOP = "bỉm ị"
     const val BOTH = "bỉm tè + ị"
+    const val SLEEP = "ngủ"
+
+    fun breastType(side: BreastSide?) = when (side) {
+        BreastSide.LEFT -> "$BREAST trái"
+        BreastSide.RIGHT -> "$BREAST phải"
+        BreastSide.BOTH -> "$BREAST trái + phải"
+        null -> BREAST
+    }
+
+    /** Which breast, from accent-free text ("trai" / "phai", or "left" / "right"). */
+    fun sideOf(simplified: String): BreastSide? {
+        val l = Regex("""\btrai\b|\bleft\b""").containsMatchIn(simplified)
+        val r = Regex("""\bphai\b|\bright\b""").containsMatchIn(simplified)
+        return if (l && r) BreastSide.BOTH else if (l) BreastSide.LEFT else if (r) BreastSide.RIGHT else null
+    }
 
     private val hhmm = DateTimeFormatter.ofPattern("HH:mm")
 
@@ -54,7 +71,7 @@ object SheetMapper {
     fun row(f: Feeding, zone: ZoneId): SheetRow {
         val dt = dateTime(f.timestamp, zone)
         return SheetRow(f.uid, dt.toLocalDate().toString(), dt.format(hhmm),
-            if (f.breast) BREAST else BOTTLE, if (f.breast) 0 else f.amountMl, f.updatedAt)
+            if (f.breast) breastType(f.side) else BOTTLE, if (f.breast) 0 else f.amountMl, f.updatedAt)
     }
 
     fun row(d: Diaper, zone: ZoneId): SheetRow {
@@ -63,9 +80,16 @@ object SheetMapper {
         return SheetRow(d.uid, dt.toLocalDate().toString(), dt.format(hhmm), type, 0, d.updatedAt)
     }
 
+    fun row(s: Sleep, zone: ZoneId): SheetRow {
+        val dt = dateTime(s.start, zone)
+        return SheetRow(s.uid, dt.toLocalDate().toString(), dt.format(hhmm), SLEEP, 0, s.updatedAt,
+            s.end?.let { dateTime(it, zone).format(hhmm) } ?: "")
+    }
+
     sealed interface Parsed
     data class AsFeeding(val f: Feeding) : Parsed
     data class AsDiaper(val d: Diaper) : Parsed
+    data class AsSleep(val s: Sleep) : Parsed
 
     /** Reads a sheet row (possibly typed by hand). Returns null if it can't be understood. */
     fun parse(r: SheetRow, zone: ZoneId): Parsed? {
@@ -73,11 +97,18 @@ object SheetMapper {
         val time = parseTime(r.time) ?: LocalTime.NOON
         val ts = date.atTime(time).atZone(zone).toInstant().toEpochMilli()
         val s = KeepParser.simplify(r.type)
+        if (Regex("""\bngu\b|\bsleep\b""").containsMatchIn(s)) {
+            val end = parseTime(r.end)?.let {
+                val endDate = if (it <= time) date.plusDays(1) else date
+                endDate.atTime(it).atZone(zone).toInstant().toEpochMilli()
+            }
+            return AsSleep(Sleep(start = ts, end = end, uid = r.uid, updatedAt = r.updated, dirty = false))
+        }
         val breast = Regex("""\bti\s*me\b""").containsMatchIn(s)
         val pee = Regex("""\bte\b""").containsMatchIn(s)
         val poop = Regex("""\b(i|ia|cut|phan)\b""").containsMatchIn(s)
         return when {
-            breast -> AsFeeding(Feeding(timestamp = ts, amountMl = 0, breast = true, uid = r.uid, updatedAt = r.updated, dirty = false))
+            breast -> AsFeeding(Feeding(timestamp = ts, amountMl = 0, breast = true, side = sideOf(s), uid = r.uid, updatedAt = r.updated, dirty = false))
             pee || poop -> AsDiaper(Diaper(timestamp = ts,
                 type = if (pee && poop) DiaperType.BOTH else if (poop) DiaperType.POOP else DiaperType.PEE,
                 uid = r.uid, updatedAt = r.updated, dirty = false))
@@ -86,7 +117,7 @@ object SheetMapper {
         }
     }
 
-    private fun parseTime(s: String): LocalTime? {
+    fun parseTime(s: String): LocalTime? {
         val m = Regex("""^(\d{1,2})\s*[:h]\s*(\d{0,2})""").find(s.trim().lowercase()) ?: return null
         val h = m.groupValues[1].toInt(); val min = m.groupValues[2].ifEmpty { "0" }.toInt()
         return if (h in 0..23 && min in 0..59) LocalTime.of(h, min) else null
@@ -119,12 +150,13 @@ class SheetSync(private val db: AppDatabase, private val settings: SyncSettings)
 
     suspend fun sync(zone: ZoneId = ZoneId.systemDefault()): Int = withContext(Dispatchers.IO) {
         if (!settings.configured) throw SyncException("Google Sheet is not set up")
-        val fDao = db.feedingDao(); val dDao = db.diaperDao()
-        val dirtyF = fDao.dirty(); val dirtyD = dDao.dirty()
+        val fDao = db.feedingDao(); val dDao = db.diaperDao(); val sDao = db.sleepDao()
+        val dirtyF = fDao.dirty(); val dirtyD = dDao.dirty(); val dirtyS = sDao.dirty()
 
         val upserts = JSONArray(); val deletes = JSONArray()
         dirtyF.forEach { if (it.deleted) deletes.put(it.uid) else upserts.put(SheetMapper.row(it, zone).toJson()) }
         dirtyD.forEach { if (it.deleted) deletes.put(it.uid) else upserts.put(SheetMapper.row(it, zone).toJson()) }
+        dirtyS.forEach { if (it.deleted) deletes.put(it.uid) else upserts.put(SheetMapper.row(it, zone).toJson()) }
         val body = JSONObject().put("key", settings.key).put("upserts", upserts).put("deletes", deletes)
 
         val response = post(settings.url, body.toString())
@@ -136,10 +168,13 @@ class SheetSync(private val db: AppDatabase, private val settings: SyncSettings)
 
         db.withTransaction {
             val sentF = dirtyF.associateBy { it.uid }; val sentD = dirtyD.associateBy { it.uid }
+            val sentS = dirtyS.associateBy { it.uid }
             val localF = fDao.all().associateBy { it.uid }; val localD = dDao.all().associateBy { it.uid }
+            val localS = sDao.all().associateBy { it.uid }
             // A row is "still dirty" if it changed again after we read it for sending.
             fun keepF(f: Feeding?) = f != null && f.dirty && sentF[f.uid]?.updatedAt != f.updatedAt
             fun keepD(d: Diaper?) = d != null && d.dirty && sentD[d.uid]?.updatedAt != d.updatedAt
+            fun keepS(x: Sleep?) = x != null && x.dirty && sentS[x.uid]?.updatedAt != x.updatedAt
 
             val serverUids = HashSet<String>()
             for (r in rows) {
@@ -153,6 +188,10 @@ class SheetSync(private val db: AppDatabase, private val settings: SyncSettings)
                         val local = localD[r.uid]
                         if (!keepD(local)) dDao.upsert(p.d.copy(id = local?.id ?: 0))
                     }
+                    is SheetMapper.AsSleep -> {
+                        val local = localS[r.uid]
+                        if (!keepS(local)) sDao.upsert(p.s.copy(id = local?.id ?: 0))
+                    }
                     null -> Unit
                 }
             }
@@ -161,6 +200,8 @@ class SheetSync(private val db: AppDatabase, private val settings: SyncSettings)
                 .forEach { fDao.hardDelete(it.id) }
             localD.values.filter { it.uid !in serverUids && !keepD(it) && (it.uid in sentD || !it.dirty) }
                 .forEach { dDao.hardDelete(it.id) }
+            localS.values.filter { it.uid !in serverUids && !keepS(it) && (it.uid in sentS || !it.dirty) }
+                .forEach { sDao.hardDelete(it.id) }
         }
         settings.lastSync = System.currentTimeMillis()
         rows.size

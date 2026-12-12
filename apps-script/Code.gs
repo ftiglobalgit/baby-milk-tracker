@@ -10,19 +10,21 @@
  *      Do the same on every phone that should share the data.
  *
  * One tab per month, named month_year (for example 12_2026). Each tab has:
- *   A-F  one row per entry: Date, Time, Type, ml, id, Updated.
+ *   A-G  one row per entry: Date, Time, Type, ml, id, Updated, End.
  *        You can edit or add rows by hand: Date (dd/MM/yyyy), Time (14:30 or 14h30),
- *        Type (sữa / ti mẹ / bỉm tè / bỉm ị / bỉm tè + ị), ml. Leave id empty; the script fills it.
- *   H-N  totals per day (00:00 to 24:00) with a note in Keep style, plus a chart. Rebuilt on every sync.
+ *        Type (sữa / ti mẹ / ti mẹ trái / ti mẹ phải / ti mẹ trái + phải / bỉm tè / bỉm ị / bỉm tè + ị / ngủ),
+ *        ml (for sữa), End (wake-up time, for ngủ; earlier than Time = next day).
+ *        Leave id empty; the script fills it.
+ *   I-P  totals per day (00:00 to 24:00) with a note in Keep style, plus a chart. Rebuilt on every sync.
  */
 
 const SECRET = 'change-me';
 
-const HEADERS = ['Date', 'Time', 'Type', 'ml', 'id', 'Updated'];
+const HEADERS = ['Date', 'Time', 'Type', 'ml', 'id', 'Updated', 'End'];
 const NCOL = HEADERS.length;
-const COL = { date: 0, time: 1, type: 2, ml: 3, uid: 4, updated: 5 };
-const SUMMARY_COL = 8; // column H
-const SUMMARY_HEADERS = ['Date', 'Total ml', 'Bottles', 'Breastfeeds', 'Pee', 'Poop', 'Note'];
+const COL = { date: 0, time: 1, type: 2, ml: 3, uid: 4, updated: 5, end: 6 };
+const SUMMARY_COL = 9; // column I
+const SUMMARY_HEADERS = ['Date', 'Total ml', 'Bottles', 'Breastfeeds', 'Sleep (h)', 'Pee', 'Poop', 'Note'];
 const MONTH_TAB = /^(\d{1,2})_(\d{4})$/;
 
 function doGet(e) {
@@ -31,7 +33,7 @@ function doGet(e) {
 }
 
 /**
- * Body: { key, upserts: [{uid, date:'yyyy-MM-dd', time:'HH:mm', type, ml, updated}], deletes: [uid] }
+ * Body: { key, upserts: [{uid, date:'yyyy-MM-dd', time:'HH:mm', type, ml, updated, end:'HH:mm'}], deletes: [uid] }
  * Applies the changes, then returns every row so the phone can mirror the sheet.
  */
 function doPost(e) {
@@ -87,8 +89,7 @@ function tabFor_(iso) {
   sh.setFrozenRows(1);
   sh.getRange('A:A').setNumberFormat('dd/MM/yyyy');
   sh.getRange('B:B').setNumberFormat('@');
-  sh.getRange('H:H').setNumberFormat('dd/MM/yyyy');
-  sh.getRange('N:N').setWrap(true);
+  sh.getRange('G:G').setNumberFormat('@');
   return sh;
 }
 
@@ -151,6 +152,7 @@ function readAll_() {
         type: type,
         ml: Number(r[COL.ml]) || 0,
         updated: Number(r[COL.updated]) || 0,
+        end: fromSheetTime_(r[COL.end]),
       });
     }
     if (changed) {
@@ -168,7 +170,7 @@ function applyChanges_(upserts, deletes) {
   var appends = {};  // tab name -> rows
 
   upserts.forEach(function (u) {
-    var row = [toSheetDate_(u.date), u.time, u.type, isBottle_(u.type) ? u.ml : '', u.uid, u.updated || Date.now()];
+    var row = [toSheetDate_(u.date), u.time, u.type, isBottle_(u.type) ? u.ml : '', u.uid, u.updated || Date.now(), u.end || ''];
     var at = where[u.uid];
     var target = tabName_(u.date);
     if (at && at.sheet.getName() === target) {
@@ -198,6 +200,7 @@ function applyChanges_(upserts, deletes) {
     var rows = appends[name].rows;
     var start = dataRowCount_(sh) + 2;
     sh.getRange(start, 2, rows.length, 1).setNumberFormat('@');
+    sh.getRange(start, 7, rows.length, 1).setNumberFormat('@');
     sh.getRange(start, 1, rows.length, NCOL).setValues(rows);
   });
 
@@ -221,6 +224,7 @@ function simplify_(s) {
 
 function classify_(type) {
   var s = simplify_(type);
+  if (/\bngu\b/.test(s)) return 'sleep';
   if (/\bti\s*me\b/.test(s)) return 'breast';
   var pee = /\bte\b/.test(s), poop = /\b(i|ia|cut|phan)\b/.test(s);
   if (pee && poop) return 'both';
@@ -230,15 +234,44 @@ function classify_(type) {
 }
 
 /** Writes the per-day totals (columns H-N) and a chart on every month tab. */
+function minutesOf_(hhmm) { var p = hhmm.split(':'); return Number(p[0]) * 60 + Number(p[1]); }
+
+function nextDay_(iso) {
+  var p = iso.split('-').map(Number);
+  var d = new Date(Date.UTC(p[0], p[1] - 1, p[2] + 1));
+  return d.getUTCFullYear() + '-' + ('0' + (d.getUTCMonth() + 1)).slice(-2) + '-' + ('0' + d.getUTCDate()).slice(-2);
+}
+
+function breastLabel_(type) {
+  var s = simplify_(type), l = /\btrai\b/.test(s), r = /\bphai\b/.test(s);
+  return 'ti mẹ' + (l && r ? ' trái + phải' : l ? ' trái' : r ? ' phải' : '');
+}
+
 function rebuildSummaries_(rows) {
   var byTab = {};
+  function dayOf(date) {
+    var tab = byTab[tabName_(date)] = byTab[tabName_(date)] || {};
+    return tab[date] || (tab[date] = { ml: 0, bottles: 0, breast: 0, sleep: 0, pee: 0, poop: 0, lines: {}, order: [] });
+  }
   rows.slice().sort(function (a, b) { return (a.date + a.time).localeCompare(b.date + b.time); }).forEach(function (r) {
-    var tab = byTab[tabName_(r.date)] = byTab[tabName_(r.date)] || {};
-    var d = tab[r.date] || (tab[r.date] = { ml: 0, bottles: 0, breast: 0, pee: 0, poop: 0, lines: {}, order: [] });
+    var d = dayOf(r.date);
     var kind = classify_(r.type);
     var part;
-    if (kind === 'bottle') { d.ml += r.ml; d.bottles++; part = r.ml + 'ml'; }
-    else if (kind === 'breast') { d.breast++; part = 'ti mẹ'; }
+    if (kind === 'sleep') {
+      var start = minutesOf_(r.time);
+      if (r.end) {
+        var end = minutesOf_(r.end);
+        if (end > start) { d.sleep += end - start; }
+        else { d.sleep += 1440 - start; dayOf(nextDay_(r.date)).sleep += end; } // past midnight
+      }
+      // Sleep gets its own line: "13h-15h30 ngủ" (or "13h ngủ" while still asleep).
+      var key = r.time + '#sleep';
+      d.lines[key] = [(r.end ? keepTime_(r.time) + '-' + keepTime_(r.end) : keepTime_(r.time)) + ' ngủ'];
+      d.order.push(key);
+      return;
+    }
+    else if (kind === 'bottle') { d.ml += r.ml; d.bottles++; part = r.ml + 'ml'; }
+    else if (kind === 'breast') { d.breast++; part = breastLabel_(r.type); }
     else {
       if (kind !== 'poop') d.pee++;
       if (kind !== 'pee') d.poop++;
@@ -248,29 +281,35 @@ function rebuildSummaries_(rows) {
     d.lines[r.time].push(part);
   });
 
-  var rank = function (p) { return /ml$/.test(p) ? 0 : p === 'ti mẹ' ? 1 : 2; };
+  var rank = function (p) { return /ml$/.test(p) ? 0 : /^ti mẹ/.test(p) ? 1 : 2; };
   monthTabs_().forEach(function (sh) {
     var days = byTab[sh.getName()] || {};
     var out = [SUMMARY_HEADERS];
     Object.keys(days).sort().forEach(function (date) {
       var d = days[date];
       var note = d.order.map(function (t) {
+        if (/#sleep$/.test(t)) return d.lines[t][0];
         return keepTime_(t) + ' ' + d.lines[t].sort(function (a, b) { return rank(a) - rank(b); }).join(' + ');
       }).join('\n');
-      out.push([toSheetDate_(date), d.ml, d.bottles, d.breast, d.pee, d.poop, note]);
+      out.push([toSheetDate_(date), d.ml, d.bottles, d.breast, Math.round(d.sleep / 6) / 10, d.pee, d.poop, note]);
     });
     var maxRows = Math.max(sh.getLastRow(), out.length);
-    sh.getRange(1, SUMMARY_COL, maxRows, SUMMARY_HEADERS.length).clearContent();
+    // Clear H onwards (older versions put the summary in H-N).
+    sh.getRange(1, 8, maxRows, SUMMARY_HEADERS.length + 1).clearContent();
+    sh.getRange(1, 1, 1, NCOL).setValues([HEADERS]).setFontWeight('bold');
+    sh.getRange(2, SUMMARY_COL, Math.max(out.length - 1, 1), 1).setNumberFormat('dd/MM/yyyy');
+    sh.getRange(1, SUMMARY_COL + SUMMARY_HEADERS.length - 1, maxRows, 1).setWrap(true);
     sh.getRange(1, SUMMARY_COL, out.length, SUMMARY_HEADERS.length).setValues(out);
     sh.getRange(1, SUMMARY_COL, 1, SUMMARY_HEADERS.length).setFontWeight('bold');
-    if (sh.getCharts().length === 0 && out.length > 1) {
+    sh.getCharts().forEach(function (c) { sh.removeChart(c); });
+    if (out.length > 1) {
       sh.insertChart(sh.newChart()
         .setChartType(Charts.ChartType.COLUMN)
-        .addRange(sh.getRange('H1:I32'))
+        .addRange(sh.getRange('I1:J32'))
         .setNumHeaders(1)
         .setOption('title', 'Milk per day (ml), ' + sh.getName())
         .setOption('legend', { position: 'none' })
-        .setPosition(1, 16, 0, 0)
+        .setPosition(1, 18, 0, 0)
         .build());
     }
   });

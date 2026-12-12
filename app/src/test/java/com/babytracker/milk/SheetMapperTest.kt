@@ -42,3 +42,38 @@ class SheetMapperTest {
         assertNull(SheetMapper.parse(SheetRow("z", "2026-12-03", "7:30", "pha sữa", 0, 0), zone))
     }
 }
+
+class SleepAndSideTest {
+    private val zone = ZoneId.of("Asia/Ho_Chi_Minh")
+    private fun at(d: Int, h: Int, m: Int = 0) = LocalDateTime.of(2026, 12, d, h, m).atZone(zone).toInstant().toEpochMilli()
+
+    @Test
+    fun breastSideRoundTrips() {
+        val f = Feeding(timestamp = at(1, 3), amountMl = 0, breast = true, side = com.babytracker.milk.data.BreastSide.LEFT, uid = "a")
+        val row = SheetMapper.row(f, zone)
+        assertEquals("ti mẹ trái", row.type)
+        assertEquals(com.babytracker.milk.data.BreastSide.LEFT, (SheetMapper.parse(row, zone) as SheetMapper.AsFeeding).f.side)
+        val old = SheetMapper.parse(SheetRow("b", "2026-12-01", "03:00", "ti mẹ", 0, 0), zone) as SheetMapper.AsFeeding
+        assertNull(old.f.side)
+    }
+
+    @Test
+    fun sleepPastMidnight() {
+        val s = com.babytracker.milk.data.Sleep(start = at(2, 22), end = at(3, 1), uid = "s")
+        val row = SheetMapper.row(s, zone)
+        assertEquals(SheetRow("s", "2026-12-02", "22:00", "ngủ", 0, s.updatedAt, "01:00"), row)
+        val back = (SheetMapper.parse(row, zone) as SheetMapper.AsSleep).s
+        assertEquals(at(3, 1), back.end)
+        val stats = com.babytracker.milk.data.dailyStats(emptyList(), emptyList(), listOf(back),
+            java.time.LocalDate.of(2026, 12, 2), java.time.LocalDate.of(2026, 12, 3), zone)
+        assertEquals(listOf(120, 60), stats.map { it.sleepMinutes })
+    }
+
+    @Test
+    fun keepSleepAndSides() {
+        val r = com.babytracker.milk.data.KeepParser.parse("2/12\n13h-15h30 ngủ\n22h-1h ngủ\n3h ti mẹ trái", zone,
+            java.time.LocalDate.of(2026, 12, 12))
+        assertEquals(listOf(at(2, 15, 30), at(3, 1)), r.sleeps.map { it.end })
+        assertEquals(com.babytracker.milk.data.BreastSide.LEFT, r.feedings.single().side)
+    }
+}

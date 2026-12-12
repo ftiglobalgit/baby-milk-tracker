@@ -60,3 +60,31 @@ interface DiaperDao {
     @Query("DELETE FROM diapers WHERE id = :id")
     suspend fun hardDelete(id: Long)
 }
+
+@Dao
+interface SleepDao {
+    /** Sleeps that overlap [from, to): started before `to` and not ended before `from`. */
+    @Query("SELECT * FROM sleeps WHERE deleted = 0 AND start < :to AND (`end` IS NULL OR `end` > :from) ORDER BY start DESC")
+    fun overlapping(from: Long, to: Long): Flow<List<Sleep>>
+
+    @Query("SELECT * FROM sleeps WHERE deleted = 0 AND `end` IS NULL ORDER BY start DESC LIMIT 1")
+    fun ongoing(): Flow<Sleep?>
+
+    @Query("SELECT * FROM sleeps")
+    suspend fun all(): List<Sleep>
+
+    @Query("SELECT * FROM sleeps WHERE dirty = 1")
+    suspend fun dirty(): List<Sleep>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(sleep: Sleep)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAll(sleeps: List<Sleep>)
+
+    @Update
+    suspend fun update(sleep: Sleep)
+
+    @Query("DELETE FROM sleeps WHERE id = :id")
+    suspend fun hardDelete(id: Long)
+}

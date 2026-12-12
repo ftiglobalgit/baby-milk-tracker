@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -28,9 +29,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.babytracker.milk.data.BreastSide
 import com.babytracker.milk.data.Diaper
 import com.babytracker.milk.data.DiaperType
 import com.babytracker.milk.data.Feeding
+import com.babytracker.milk.data.Sleep
 import java.time.Instant
 import java.time.ZoneId
 
@@ -44,51 +47,62 @@ fun FeedingDialog(
     onSave: (Feeding) -> Unit,
     onDelete: (() -> Unit)?,
 ) {
+    val t = LocalStrings.current
     var amountText by remember { mutableStateOf(if (initial.amountMl > 0) initial.amountMl.toString() else "") }
     var timestamp by remember { mutableLongStateOf(initial.timestamp) }
     var breast by remember { mutableStateOf(initial.breast) }
+    var left by remember { mutableStateOf(initial.side == BreastSide.LEFT || initial.side == BreastSide.BOTH) }
+    var right by remember { mutableStateOf(initial.side == BreastSide.RIGHT || initial.side == BreastSide.BOTH) }
     val amount = amountText.toIntOrNull()
-    val valid = breast || (amount != null && amount in 1..2000)
+    // New breastfeeds need a side; old ones (imported without side) may stay without.
+    val sideOk = left || right || (initial.id != 0L && initial.breast && initial.side == null)
+    val valid = if (breast) sideOk else amount != null && amount in 1..2000
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial.id == 0L) "Add feeding" else "Edit feeding") },
+        title = { Text(if (initial.id == 0L) t.addFeeding else t.editFeeding) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = !breast, onClick = { breast = false }, label = { Text("Bottle") })
-                    FilterChip(selected = breast, onClick = { breast = true }, label = { Text("Breast (ti mẹ)") })
+                    FilterChip(selected = !breast, onClick = { breast = false }, label = { Text(t.bottle) })
+                    FilterChip(selected = breast, onClick = { breast = true }, label = { Text(t.breast) })
                 }
-                if (!breast) OutlinedTextField(
-                    value = amountText,
-                    onValueChange = { v -> amountText = v.filter { it.isDigit() }.take(4) },
-                    label = { Text("Amount (ml)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    isError = amountText.isNotEmpty() && !valid,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (!breast) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    quickAmounts.forEach { a ->
-                        AssistChip(onClick = { amountText = a.toString() }, label = { Text("$a") })
+                if (breast) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = left, onCheckedChange = { left = it })
+                        Text(t.left)
+                        Checkbox(checked = right, onCheckedChange = { right = it })
+                        Text(t.right)
+                    }
+                    if (!sideOk) Text(t.pickSide, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error)
+                } else {
+                    OutlinedTextField(
+                        value = amountText,
+                        onValueChange = { v -> amountText = v.filter { it.isDigit() }.take(4) },
+                        label = { Text(t.amountMl) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        isError = amountText.isNotEmpty() && !valid,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        quickAmounts.forEach { a ->
+                            AssistChip(onClick = { amountText = a.toString() }, label = { Text("$a") })
+                        }
                     }
                 }
-                TimeField(timestamp) { timestamp = it }
+                TimeField(t.time, timestamp) { timestamp = it }
             }
         },
         confirmButton = {
             TextButton(enabled = valid, onClick = {
-                onSave(initial.copy(timestamp = timestamp, breast = breast, amountMl = if (breast) 0 else amount!!))
-            }) { Text("Save") }
+                val side = when { left && right -> BreastSide.BOTH; left -> BreastSide.LEFT; right -> BreastSide.RIGHT; else -> null }
+                onSave(initial.copy(timestamp = timestamp, breast = breast,
+                    side = if (breast) side else null, amountMl = if (breast) 0 else amount!!))
+            }) { Text(t.save) }
         },
-        dismissButton = {
-            Row {
-                if (onDelete != null) TextButton(onClick = onDelete) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
-                }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
-            }
-        },
+        dismissButton = { DialogDismiss(onDelete, onDismiss) },
     )
 }
 
@@ -99,43 +113,93 @@ fun DiaperDialog(
     onSave: (Diaper) -> Unit,
     onDelete: (() -> Unit)?,
 ) {
+    val t = LocalStrings.current
     var type by remember { mutableStateOf(initial.type) }
     var timestamp by remember { mutableLongStateOf(initial.timestamp) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial.id == 0L) "Log diaper" else "Edit diaper") },
+        title = { Text(if (initial.id == 0L) t.logDiaper else t.editDiaper) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    DiaperType.entries.forEach { t ->
-                        FilterChip(selected = type == t, onClick = { type = t }, label = { Text(t.label()) })
+                    DiaperType.entries.forEach { d ->
+                        FilterChip(selected = type == d, onClick = { type = d }, label = { Text(t.diaperType(d)) })
                     }
                 }
-                TimeField(timestamp) { timestamp = it }
+                TimeField(t.time, timestamp) { timestamp = it }
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(initial.copy(timestamp = timestamp, type = type)) }) { Text("Save") }
+            TextButton(onClick = { onSave(initial.copy(timestamp = timestamp, type = type)) }) { Text(t.save) }
         },
-        dismissButton = {
-            Row {
-                if (onDelete != null) TextButton(onClick = onDelete) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
-                }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
-            }
-        },
+        dismissButton = { DialogDismiss(onDelete, onDismiss) },
     )
 }
 
-/** Shows the time and lets the parent change hour/minute (the date stays the same). */
+@Composable
+fun SleepDialog(
+    initial: Sleep,
+    onDismiss: () -> Unit,
+    onSave: (Sleep) -> Unit,
+    onDelete: (() -> Unit)?,
+) {
+    val t = LocalStrings.current
+    var start by remember { mutableLongStateOf(initial.start) }
+    var end by remember { mutableLongStateOf(initial.end ?: (initial.start + 60 * 60_000)) }
+    var stillAsleep by remember { mutableStateOf(initial.id != 0L && initial.end == null) }
+    // End time is picked as a clock time; if it is not after the start it means the next day.
+    val realEnd = run {
+        val zone = ZoneId.systemDefault()
+        val s = Instant.ofEpochMilli(start).atZone(zone)
+        val e = Instant.ofEpochMilli(end).atZone(zone)
+        var candidate = s.withHour(e.hour).withMinute(e.minute).withSecond(0).withNano(0)
+        if (!candidate.isAfter(s)) candidate = candidate.plusDays(1)
+        candidate.toInstant().toEpochMilli()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initial.id == 0L) t.logSleep else t.editSleep) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                TimeField(t.start, start) { start = it }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = stillAsleep, onCheckedChange = { stillAsleep = it })
+                    Text(t.stillAsleep)
+                }
+                if (!stillAsleep) {
+                    TimeField(t.end, end) { end = it }
+                    Text(durationText(((realEnd - start) / 60_000).toInt()), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(initial.copy(start = start, end = if (stillAsleep) null else realEnd)) }) { Text(t.save) }
+        },
+        dismissButton = { DialogDismiss(onDelete, onDismiss) },
+    )
+}
+
+@Composable
+private fun DialogDismiss(onDelete: (() -> Unit)?, onDismiss: () -> Unit) {
+    val t = LocalStrings.current
+    Row {
+        if (onDelete != null) TextButton(onClick = onDelete) {
+            Text(t.delete, color = MaterialTheme.colorScheme.error)
+        }
+        TextButton(onClick = onDismiss) { Text(t.cancel) }
+    }
+}
+
+/** Shows a time and lets the parent change hour/minute (the date stays the same). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TimeField(timestamp: Long, onChange: (Long) -> Unit) {
+private fun TimeField(label: String, timestamp: Long, onChange: (Long) -> Unit) {
+    val t = LocalStrings.current
     var picking by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Time", style = MaterialTheme.typography.bodyLarge)
+        Text(label, style = MaterialTheme.typography.bodyLarge)
         OutlinedButton(onClick = { picking = true }) { Text(formatTime(timestamp)) }
     }
     if (picking) {
@@ -150,9 +214,9 @@ private fun TimeField(timestamp: Long, onChange: (Long) -> Unit) {
                     val updated = dt.withHour(state.hour).withMinute(state.minute).withSecond(0).withNano(0)
                     onChange(updated.toInstant().toEpochMilli())
                     picking = false
-                }) { Text("OK") }
+                }) { Text(t.ok) }
             },
-            dismissButton = { TextButton(onClick = { picking = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { picking = false }) { Text(t.cancel) } },
         )
     }
 }
