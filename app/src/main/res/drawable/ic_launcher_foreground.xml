@@ -1,0 +1,19 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- nipple -->
+    <path android:fillColor="#FFE8A87C"
+        android:pathData="M48,26 Q54,18 60,26 L62,34 L46,34 Z" />
+    <!-- collar -->
+    <path android:fillColor="#FF4A78C2"
+        android:pathData="M42,34 L66,34 L66,41 L42,41 Z" />
+    <!-- bottle -->
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M44,41 L64,41 Q68,41 68,46 L68,82 Q68,86 64,86 L44,86 Q40,86 40,82 L40,46 Q40,41 44,41 Z" />
+    <!-- milk -->
+    <path android:fillColor="#FFFFF4D6"
+        android:pathData="M40,58 L68,58 L68,82 Q68,86 64,86 L44,86 Q40,86 40,82 Z" />
+    <!-- marks -->
+    <path android:fillColor="#FF4A78C2"
+        android:pathData="M58,50 L66,50 L66,52 L58,52 Z M58,62 L66,62 L66,64 L58,64 Z M58,74 L66,74 L66,76 L58,76 Z" />
+</vector>

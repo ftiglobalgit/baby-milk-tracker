@@ -1,0 +1,201 @@
+package com.babytracker.milk.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.babytracker.milk.data.DayStat
+import java.time.format.DateTimeFormatter
+import kotlin.math.ceil
+import kotlin.math.max
+
+private val shortDate = DateTimeFormatter.ofPattern("d/M")
+
+@Composable
+fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
+    val stats by vm.history.collectAsStateWithLifecycle()
+    val range by vm.chartDays.collectAsStateWithLifecycle()
+
+    val loggedDays = stats.filter { it.feedings > 0 }
+    val avg = if (loggedDays.isEmpty()) 0 else loggedDays.sumOf { it.totalMl } / loggedDays.size
+    val best = stats.maxByOrNull { it.totalMl }?.takeIf { it.totalMl > 0 }
+
+    Column(
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Text("Progress", style = MaterialTheme.typography.headlineSmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(7, 14, 30, 90).forEach { d ->
+                FilterChip(selected = range == d, onClick = { vm.chartDays.value = d }, label = { Text("$d days") })
+            }
+        }
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                Text("Milk per day (ml)", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    if (loggedDays.isEmpty()) "No feedings logged in this period yet."
+                    else "Average $avg ml/day over ${loggedDays.size} logged day" +
+                        (if (loggedDays.size == 1) "" else "s") +
+                        (best?.let { ", highest ${it.totalMl} ml on ${it.date.format(shortDate)}" } ?: ""),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(12.dp))
+                BarChart(
+                    stats = stats,
+                    series = listOf(MaterialTheme.colorScheme.primary to { s: DayStat -> s.totalMl }),
+                    average = avg.takeIf { it > 0 },
+                    showValues = stats.size <= 14,
+                )
+            }
+        }
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                Text("Diapers per day", style = MaterialTheme.typography.titleMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(vertical = 4.dp)) {
+                    Legend("Pee", PeeColor)
+                    Legend("Poop", PoopColor)
+                }
+                val totPee = stats.sumOf { it.pee }
+                val totPoop = stats.sumOf { it.poop }
+                Text("$totPee pee, $totPoop poop in the last $range days",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(12.dp))
+                BarChart(
+                    stats = stats,
+                    series = listOf(PeeColor to { s: DayStat -> s.pee }, PoopColor to { s: DayStat -> s.poop }),
+                    average = null,
+                    showValues = stats.size <= 14,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Legend(label: String, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(10.dp).clip(CircleShape).background(color))
+        Spacer(Modifier.width(6.dp))
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** Grouped bar chart, one group per day, one bar per series. */
+@Composable
+private fun BarChart(
+    stats: List<DayStat>,
+    series: List<Pair<Color, (DayStat) -> Int>>,
+    average: Int?,
+    showValues: Boolean,
+) {
+    val measurer = rememberTextMeasurer()
+    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val gridColor = MaterialTheme.colorScheme.outlineVariant
+    val avgColor = MaterialTheme.colorScheme.secondary
+    val labelStyle = TextStyle(fontSize = 10.sp, color = labelColor)
+
+    Canvas(Modifier.fillMaxWidth().height(220.dp)) {
+        if (stats.isEmpty()) return@Canvas
+        val rawMax = stats.maxOf { s -> series.maxOf { it.second(s) } }
+        val maxVal = niceMax(max(rawMax, average ?: 0))
+        val leftPad = 36.dp.toPx()
+        val bottomPad = 18.dp.toPx()
+        val topPad = 14.dp.toPx()
+        val chartW = size.width - leftPad
+        val chartH = size.height - bottomPad - topPad
+
+        // Grid lines + y labels (4 steps)
+        for (i in 0..4) {
+            val v = maxVal * i / 4
+            val y = topPad + chartH - chartH * i / 4f
+            drawLine(gridColor, Offset(leftPad, y), Offset(size.width, y), strokeWidth = 1f)
+            val t = measurer.measure("$v", labelStyle)
+            drawText(t, topLeft = Offset(leftPad - t.size.width - 4.dp.toPx(), y - t.size.height / 2f))
+        }
+
+        val slot = chartW / stats.size
+        val groupW = slot * 0.7f
+        val barW = groupW / series.size
+        val labelEvery = ceil(stats.size / 7f).toInt().coerceAtLeast(1)
+
+        stats.forEachIndexed { i, s ->
+            val groupX = leftPad + slot * i + (slot - groupW) / 2f
+            series.forEachIndexed { j, (color, value) ->
+                val v = value(s)
+                if (v > 0) {
+                    val h = chartH * v / maxVal
+                    val x = groupX + barW * j
+                    drawRoundRect(
+                        color, topLeft = Offset(x + 1f, topPad + chartH - h),
+                        size = Size(barW - 2f, h), cornerRadius = CornerRadius(3.dp.toPx()),
+                    )
+                    if (showValues) {
+                        val t = measurer.measure("$v", labelStyle.copy(fontSize = 9.sp, fontWeight = FontWeight.Medium))
+                        if (t.size.width <= barW + slot * 0.3f) {
+                            drawText(t, topLeft = Offset(x + barW / 2f - t.size.width / 2f, topPad + chartH - h - t.size.height))
+                        }
+                    }
+                }
+            }
+            // x labels: show the most recent day and every Nth day before it
+            if ((stats.size - 1 - i) % labelEvery == 0) {
+                val t = measurer.measure(s.date.format(shortDate), labelStyle)
+                drawText(t, topLeft = Offset(leftPad + slot * i + slot / 2f - t.size.width / 2f, size.height - t.size.height))
+            }
+        }
+
+        average?.let { a ->
+            val y = topPad + chartH - chartH * a / maxVal
+            drawLine(avgColor, Offset(leftPad, y), Offset(size.width, y), strokeWidth = 2.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)))
+            val t = measurer.measure("avg $a", labelStyle.copy(color = avgColor, fontWeight = FontWeight.Bold))
+            drawText(t, topLeft = Offset(size.width - t.size.width, y - t.size.height))
+        }
+    }
+}
+
+/** Rounds the axis maximum up to a tidy number divisible by 4. */
+private fun niceMax(v: Int): Int {
+    if (v <= 4) return 4
+    val steps = listOf(1, 2, 5, 10, 25, 50, 100, 250, 500)
+    val step = steps.firstOrNull { v <= it * 4 } ?: (ceil(v / 4000.0).toInt() * 1000)
+    return step * 4
+}
