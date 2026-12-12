@@ -81,8 +81,10 @@ so the URL stays the same.
 ### The web page updates itself
 
 Since web version 3.7 the script loads the web page from this GitHub repo each time it is opened
-(cached for 10 minutes), so new web versions appear without pasting `Code.gs` again. The first time
-you deploy this version Google asks for one more permission ("Connect to an external service"): allow it.
+(cached for 10 minutes), so new web versions appear without pasting `Code.gs` again. Deploying does not always ask
+for the extra permission this needs, so once after pasting: pick **checkUpdate** in the function list next to
+**Run**, click Run and allow access ("Connect to an external service"). The log should say `Web page source: GitHub`.
+Settings > About in the web page also shows where the page came from.
 If GitHub can't be reached, or a new page needs a newer `Code.gs`, the copy built into `Code.gs` is used.
 You only need to paste `Code.gs` again when the Sheet logic itself changes. To turn this off, set
 `AUTO_UPDATE = false` at the top of the page section in `Code.gs`.

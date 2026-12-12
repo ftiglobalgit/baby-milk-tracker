@@ -38,7 +38,7 @@ function doGet(e) {
     return json_(withLock_(function () { return { ok: true, rows: readAll_().rows }; }));
   }
   var url = ScriptApp.getService().getUrl() || '';
-  return HtmlService.createHtmlOutput(pageHtml_().replace('__EXEC_URL__', url))
+  return HtmlService.createHtmlOutput(pageHtml_().replace('__EXEC_URL__', url).replace('__PAGE_SRC__', pageSrc_))
     .setTitle('Baby Milk Tracker')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
@@ -54,23 +54,40 @@ var AUTO_UPDATE = true;
 var API_VERSION = 1; // bump when the page needs new server functions
 var PAGE_URL = 'https://raw.githubusercontent.com/ftiglobalgit/baby-milk-tracker/main/apps-script/page.html';
 
+var pageSrc_ = 'built-in';
+
 function pageHtml_() {
-  if (!AUTO_UPDATE) return PAGE_HTML;
+  if (!AUTO_UPDATE) { pageSrc_ = 'built-in (auto-update off)'; return PAGE_HTML; }
   try {
     var cache = CacheService.getScriptCache();
     var html = cache.get('page_v' + API_VERSION);
     if (!html) {
-      var res = UrlFetchApp.fetch(PAGE_URL, { muteHttpExceptions: true });
-      if (res.getResponseCode() !== 200) return PAGE_HTML;
+      var res = UrlFetchApp.fetch(PAGE_URL + '?t=' + Date.now(), { muteHttpExceptions: true });
+      if (res.getResponseCode() !== 200) { pageSrc_ = 'built-in (GitHub HTTP ' + res.getResponseCode() + ')'; return PAGE_HTML; }
       html = res.getContentText('UTF-8');
       var need = /NEEDS_API\s*=\s*(\d+)/.exec(html);
-      if (html.indexOf('__EXEC_URL__') < 0 || !need || +need[1] > API_VERSION) return PAGE_HTML;
+      if (html.indexOf('__EXEC_URL__') < 0 || !need || +need[1] > API_VERSION) {
+        pageSrc_ = 'built-in (new page needs a newer Code.gs)'; return PAGE_HTML;
+      }
       try { cache.put('page_v' + API_VERSION, html, 600); } catch (e) { /* too big for cache: fine */ }
     }
+    pageSrc_ = 'GitHub';
     return html;
   } catch (e) {
+    pageSrc_ = 'built-in (' + String(e.message || e).slice(0, 120) + ')';
     return PAGE_HTML;
   }
+}
+
+/**
+ * Run this once from the editor (pick "checkUpdate" next to the Run button) to give the script
+ * permission to read the page from GitHub. It also clears the cache and logs which version it got.
+ */
+function checkUpdate() {
+  try { CacheService.getScriptCache().remove('page_v' + API_VERSION); } catch (e) {}
+  var html = pageHtml_();
+  var v = /WEB_VERSION\s*=\s*'([^']+)'/.exec(html);
+  Logger.log('Web page source: ' + pageSrc_ + ', version ' + (v ? v[1] : '?'));
 }
 
 /** Called from the web page with google.script.run. */
@@ -549,7 +566,8 @@ const PAGE_HTML = String.raw`<!DOCTYPE html>
 <div id="modal" class="modal hidden"><div class="sheet" id="sheet"></div></div>
 
 <script>
-var WEB_VERSION = '3.7.1';
+var WEB_VERSION = '3.7.2';
+var PAGE_SRC = '__PAGE_SRC__'; // where the server got this page: GitHub or built-in (reason)
 var NEEDS_API = 1; // must be <= API_VERSION in Code.gs
 var EXEC_URL = '__EXEC_URL__'; // filled in by the script when the page is served
 // Storage can be blocked in some embedded/private browsers: fall back to memory.
@@ -580,7 +598,7 @@ var T = {
     diaperSum:function(p,q,n){return p+' pee, '+q+' poop in the last '+n+' days';},
     language:'Language', password:'Password (SECRET in the script)', wrong:'Wrong password', logout:'Log out on this device',
     homeTip:'iPhone: tap Share > Add to Home Screen to open this like an app. Data is the same Google Sheet the Android app uses.',
-    about:'About', aboutText:function(){return 'Baby Milk Tracker web version '+WEB_VERSION+'. Needs internet.';} },
+    about:'About', aboutText:function(){return 'Baby Milk Tracker web version '+WEB_VERSION+'. Needs internet. Loaded from: '+PAGE_SRC+'.';} },
   vi: { day:'Ngày', progress:'Biểu đồ', settings:'Cài đặt', today:'Hôm nay', milkToday:'Sữa hôm nay', milkDay:'Sữa ngày này',
     bottles:function(n){return n+' cữ bình';}, breasts:function(n){return n+' lần ti mẹ';},
     sleep:'Ngủ', asleep:function(m){return 'Ngủ '+dur(m);}, since:function(t){return 'Đang ngủ từ '+t;},
@@ -605,7 +623,7 @@ var T = {
     diaperSum:function(p,q,n){return p+' lần tè, '+q+' lần ị trong '+n+' ngày qua';},
     language:'Ngôn ngữ', password:'Mật khẩu (SECRET trong script)', wrong:'Sai mật khẩu', logout:'Đăng xuất trên máy này',
     homeTip:'iPhone: bấm Chia sẻ > Thêm vào MH chính để mở như một app. Dữ liệu dùng chung Google Sheet với app Android.',
-    about:'Thông tin', aboutText:function(){return 'Baby Milk Tracker bản web '+WEB_VERSION+'. Cần có mạng.';} }
+    about:'Thông tin', aboutText:function(){return 'Baby Milk Tracker bản web '+WEB_VERSION+'. Cần có mạng. Nguồn: '+PAGE_SRC+'.';} }
 };
 var S = { rows: [], date: todayISO(), view: 'day', range: 7, lang: store.getItem('bmt_lang') || ((navigator.language||'').indexOf('vi')===0?'vi':'en'), key: store.getItem('bmt_key') || '' };
 function t(){ return T[S.lang]; }

@@ -127,7 +127,8 @@
 <div id="modal" class="modal hidden"><div class="sheet" id="sheet"></div></div>
 
 <script>
-var WEB_VERSION = '3.7.1';
+var WEB_VERSION = '3.7.2';
+var PAGE_SRC = '__PAGE_SRC__'; // where the server got this page: GitHub or built-in (reason)
 var NEEDS_API = 1; // must be <= API_VERSION in Code.gs
 var EXEC_URL = '__EXEC_URL__'; // filled in by the script when the page is served
 // Storage can be blocked in some embedded/private browsers: fall back to memory.
@@ -158,7 +159,7 @@ var T = {
     diaperSum:function(p,q,n){return p+' pee, '+q+' poop in the last '+n+' days';},
     language:'Language', password:'Password (SECRET in the script)', wrong:'Wrong password', logout:'Log out on this device',
     homeTip:'iPhone: tap Share > Add to Home Screen to open this like an app. Data is the same Google Sheet the Android app uses.',
-    about:'About', aboutText:function(){return 'Baby Milk Tracker web version '+WEB_VERSION+'. Needs internet.';} },
+    about:'About', aboutText:function(){return 'Baby Milk Tracker web version '+WEB_VERSION+'. Needs internet. Loaded from: '+PAGE_SRC+'.';} },
   vi: { day:'Ngày', progress:'Biểu đồ', settings:'Cài đặt', today:'Hôm nay', milkToday:'Sữa hôm nay', milkDay:'Sữa ngày này',
     bottles:function(n){return n+' cữ bình';}, breasts:function(n){return n+' lần ti mẹ';},
     sleep:'Ngủ', asleep:function(m){return 'Ngủ '+dur(m);}, since:function(t){return 'Đang ngủ từ '+t;},
@@ -183,7 +184,7 @@ var T = {
     diaperSum:function(p,q,n){return p+' lần tè, '+q+' lần ị trong '+n+' ngày qua';},
     language:'Ngôn ngữ', password:'Mật khẩu (SECRET trong script)', wrong:'Sai mật khẩu', logout:'Đăng xuất trên máy này',
     homeTip:'iPhone: bấm Chia sẻ > Thêm vào MH chính để mở như một app. Dữ liệu dùng chung Google Sheet với app Android.',
-    about:'Thông tin', aboutText:function(){return 'Baby Milk Tracker bản web '+WEB_VERSION+'. Cần có mạng.';} }
+    about:'Thông tin', aboutText:function(){return 'Baby Milk Tracker bản web '+WEB_VERSION+'. Cần có mạng. Nguồn: '+PAGE_SRC+'.';} }
 };
 var S = { rows: [], date: todayISO(), view: 'day', range: 7, lang: store.getItem('bmt_lang') || ((navigator.language||'').indexOf('vi')===0?'vi':'en'), key: store.getItem('bmt_key') || '' };
 function t(){ return T[S.lang]; }
