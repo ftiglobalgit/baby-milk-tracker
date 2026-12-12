@@ -7,11 +7,12 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [Feeding::class, Diaper::class, Sleep::class], version = 3, exportSchema = false)
+@Database(entities = [Feeding::class, Diaper::class, Sleep::class, MilkPrep::class], version = 4, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun feedingDao(): FeedingDao
     abstract fun diaperDao(): DiaperDao
     abstract fun sleepDao(): SleepDao
+    abstract fun prepDao(): PrepDao
 
     companion object {
         @Volatile private var instance: AppDatabase? = null
@@ -45,13 +46,27 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v3 -> v4: approximate amounts and milk preparation times. */
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE feedings ADD COLUMN approx INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE feedings ADD COLUMN endTime INTEGER")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS preps (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "timestamp INTEGER NOT NULL, uid TEXT NOT NULL, updatedAt INTEGER NOT NULL, " +
+                        "dirty INTEGER NOT NULL, deleted INTEGER NOT NULL)"
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_preps_uid ON preps (uid)")
+            }
+        }
+
         fun get(context: Context): AppDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
                     "baby_tracker.db",
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
             }
     }
 }

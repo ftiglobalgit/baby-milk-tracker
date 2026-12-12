@@ -22,6 +22,10 @@ data class Feeding(
     val amountMl: Int,
     val breast: Boolean = false,
     val side: BreastSide? = null,
+    /** The amount is an estimate ("~110ml"). */
+    val approx: Boolean = false,
+    /** End of a feeding given as a range ("15-16h 130ml"); null for a single time. */
+    val endTime: Long? = null,
     val uid: String = newUid(),
     val updatedAt: Long = System.currentTimeMillis(),
     val dirty: Boolean = true,
@@ -55,3 +59,25 @@ data class Sleep(
     val dirty: Boolean = true,
     val deleted: Boolean = false,
 )
+
+/** When a bottle was prepared ("pha sữa"). Usable 2h after preparing, or 1h after the baby starts drinking. */
+@Entity(tableName = "preps", indices = [Index(value = ["uid"], unique = true)])
+data class MilkPrep(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val timestamp: Long,
+    val uid: String = newUid(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val dirty: Boolean = true,
+    val deleted: Boolean = false,
+)
+
+object MilkRules {
+    const val UNTOUCHED_MS = 2 * 60 * 60_000L
+    const val AFTER_TOUCH_MS = 60 * 60_000L
+
+    /** Time the prepared milk must be thrown away: 2h after prep, or 1h after the first bottle feeding after it. */
+    fun expiry(prep: Long, firstFeedAfter: Long?): Long {
+        val untouched = prep + UNTOUCHED_MS
+        return if (firstFeedAfter != null && firstFeedAfter > prep && firstFeedAfter < untouched) minOf(untouched, firstFeedAfter + AFTER_TOUCH_MS) else untouched
+    }
+}

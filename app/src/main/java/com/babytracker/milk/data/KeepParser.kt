@@ -28,17 +28,23 @@ object KeepParser {
         val feedings: List<Feeding>,
         val diapers: List<Diaper>,
         val sleeps: List<Sleep>,
+        val preps: List<MilkPrep>,
         val skipped: List<String>,
         val untimed: Int,
     )
 
     private val dateRe = Regex("""^(\d{1,2})\s*/\s*(\d{1,2})(?:\s*/\s*(\d{2,4}))?$""")
-    private val timeRe = Regex("""^(\d{1,2})\s*h(\d{1,2})?(?:\s*-\s*(\d{1,2})\s*h(\d{1,2})?)?\s*:?\s*(.*)$""")
-    private val amountRe = Regex("""^(\d{1,4})\s*(ml)?\b""")
-    private val bareNumberRe = Regex("""^(\d{1,4})\s*(ml)?$""")
+    // "2h40", "3h", "00h:", "6h30-7h30", "19h-20h", and "15-16h" (range with the h only at the end)
+    private val timeRe = Regex("""^(\d{1,2})(?:\s*h(\d{1,2})?|(?=\s*-\s*\d{1,2}\s*h))(?:\s*-\s*(\d{1,2})\s*h(\d{1,2})?)?\s*:?\s*(.*)$""")
+    // "~" or "khoảng" before a number = estimate. Prefer a number at the start ("3h 80", "6h30 70 (… 10ml)"),
+    // otherwise a number followed by "ml" anywhere ("bỉm tắm + 80ml").
+    private val mlAnywhereRe = Regex("""(~|khoảng\s*|khoang\s*)?\s*(\d{1,4})\s*ml\b""", RegexOption.IGNORE_CASE)
+    private val amountStartRe = Regex("""^(~|khoảng\s*|khoang\s*)?\s*(\d{1,4})\b""", RegexOption.IGNORE_CASE)
+    private val bareNumberRe = Regex("""^(~)?\s*(\d{1,4})\s*(ml)?$""")
+    private val prepRe = Regex("""\bpha\b""")
 
     private val peeRe = Regex("""\bte\b""")
-    private val poopRe = Regex("""\b(i|ia|cut|phan)\b""")
+    private val poopRe = Regex("""\b(i|ia|cut|phan|phot)\b""")
     private val breastRe = Regex("""\bti\s*me\b""")
     private val sleepRe = Regex("""\bngu\b""")
 
@@ -52,6 +58,7 @@ object KeepParser {
         val feedings = mutableListOf<Feeding>()
         val diapers = mutableListOf<Diaper>()
         val sleeps = mutableListOf<Sleep>()
+        val preps = mutableListOf<MilkPrep>()
         val skipped = mutableListOf<String>()
         var untimed = 0
         var day: LocalDate? = null
@@ -105,6 +112,11 @@ object KeepParser {
                 val simple = simplify(rest)
                 val at = ts(currentDay, LocalTime.of(h, min))
 
+                if (prepRe.containsMatchIn(simple)) {
+                    // "22h28 pha sữa" = time the bottle was prepared
+                    preps += MilkPrep(timestamp = at)
+                    continue
+                }
                 if (sleepRe.containsMatchIn(simple)) {
                     // "13h-15h30 ngủ" = sleep from 13:00 to 15:30 (end before start = next morning)
                     val end = if (endH != null && endH <= 23 && endMin <= 59) {
@@ -114,14 +126,21 @@ object KeepParser {
                     sleeps += Sleep(start = at, end = end)
                     continue
                 }
-                val amount = amountRe.find(rest.trim())?.groupValues?.get(1)?.toInt()
+                val am = amountStartRe.find(rest.trim()) ?: mlAnywhereRe.find(rest)
+                val amount = am?.groupValues?.get(2)?.toInt()
+                val approx = am?.groupValues?.get(1)?.isNotBlank() == true
                 val breast = breastRe.containsMatchIn(simple)
                 val pee = peeRe.containsMatchIn(simple)
                 val poop = poopRe.containsMatchIn(simple)
 
                 var used = false
                 if (amount != null && amount > 0) {
-                    feedings += Feeding(timestamp = at, amountMl = amount); used = true
+                    // "15-16h 130ml" = 130 ml drunk between 15:00 and 16:00
+                    val feedEnd = if (endH != null && endH <= 23 && endMin <= 59) {
+                        val t = LocalTime.of(endH, endMin)
+                        ts(if (t < LocalTime.of(h, min)) currentDay.plusDays(1) else currentDay, t)
+                    } else null
+                    feedings += Feeding(timestamp = at, amountMl = amount, approx = approx, endTime = feedEnd); used = true
                 }
                 if (breast) {
                     feedings += Feeding(timestamp = at, amountMl = 0, breast = true, side = SheetMapper.sideOf(simple)); used = true
@@ -140,11 +159,11 @@ object KeepParser {
 
             val bare = bareNumberRe.matchEntire(line)
             if (bare != null) {
-                val amount = bare.groupValues[1].toInt()
+                val amount = bare.groupValues[2].toInt()
                 if (amount > 0) {
                     // Keep the order of untimed feedings: 12:00, 12:01, ...
                     val at = ts(currentDay, LocalTime.NOON.plusMinutes(untimedInDay.toLong()))
-                    feedings += Feeding(timestamp = at, amountMl = amount)
+                    feedings += Feeding(timestamp = at, amountMl = amount, approx = bare.groupValues[1].isNotEmpty())
                     untimedInDay++
                     untimed++
                 }
@@ -153,6 +172,6 @@ object KeepParser {
 
             skipped += raw.trim()
         }
-        return Result(feedings, diapers, sleeps, skipped, untimed)
+        return Result(feedings, diapers, sleeps, preps, skipped, untimed)
     }
 }

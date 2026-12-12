@@ -50,6 +50,11 @@ import com.babytracker.milk.data.Diaper
 import com.babytracker.milk.data.DiaperType
 import com.babytracker.milk.data.Feeding
 import com.babytracker.milk.data.Sleep
+import com.babytracker.milk.data.MilkPrep
+import androidx.compose.material.icons.filled.Blender
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
+import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -62,6 +67,7 @@ private sealed interface Entry { val timestamp: Long; val key: String }
 private data class FeedEntry(val f: Feeding) : Entry { override val timestamp get() = f.timestamp; override val key get() = "f${f.id}" }
 private data class DiaperEntry(val d: Diaper) : Entry { override val timestamp get() = d.timestamp; override val key get() = "d${d.id}" }
 private data class SleepEntry(val s: Sleep) : Entry { override val timestamp get() = s.start; override val key get() = "s${s.id}" }
+private data class PrepEntry(val p: MilkPrep) : Entry { override val timestamp get() = p.timestamp; override val key get() = "p${p.id}" }
 
 fun formatTime(ts: Long): String =
     Instant.ofEpochMilli(ts).atZone(ZoneId.systemDefault()).format(timeFmt)
@@ -74,6 +80,7 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
     val day by vm.day.collectAsStateWithLifecycle()
     val sync by vm.sync.collectAsStateWithLifecycle()
     val ongoing by vm.ongoingSleep.collectAsStateWithLifecycle()
+    val prepStatus by vm.prepStatus.collectAsStateWithLifecycle()
     val isToday = day.date == LocalDate.now()
     val zone = ZoneId.systemDefault()
     val dayFmt = remember(t) { DateTimeFormatter.ofPattern("EEE, d MMM yyyy", t.locale) }
@@ -81,11 +88,13 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
     var editFeeding by remember { mutableStateOf<Feeding?>(null) }
     var editDiaper by remember { mutableStateOf<Diaper?>(null) }
     var editSleep by remember { mutableStateOf<Sleep?>(null) }
+    var editPrep by remember { mutableStateOf<MilkPrep?>(null) }
 
     fun defaultTimestamp(): Long = defaultTimeFor(day.date)
 
     val entries: List<Entry> = remember(day) {
-        (day.feedings.map { FeedEntry(it) } + day.diapers.map { DiaperEntry(it) } + day.sleeps.map { SleepEntry(it) })
+        (day.feedings.map { FeedEntry(it) } + day.diapers.map { DiaperEntry(it) } + day.sleeps.map { SleepEntry(it) } +
+            day.preps.map { PrepEntry(it) })
             .sortedByDescending { it.timestamp }
     }
 
@@ -114,10 +123,46 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(20.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(if (isToday) t.milkToday else t.milkThisDay, style = MaterialTheme.typography.labelLarge)
-                        Text("${day.totalMl} ml", style = MaterialTheme.typography.displayMedium,
+                        Text((if (day.anyApprox) "~" else "") + "${day.totalMl} ml", style = MaterialTheme.typography.displayMedium,
                             fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                         Text(t.bottles(day.bottles) + if (day.breastfeeds > 0) ", " + t.breastfeeds(day.breastfeeds) else "",
                             style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+            item {
+                // Prepared bottle: when it was made and until when it can be used.
+                var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+                LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text(t.prep, style = MaterialTheme.typography.labelLarge)
+                        val ps = prepStatus?.takeIf { now - it.expiresAt < 6 * 60 * 60_000L }
+                        if (ps == null) {
+                            Text(t.noPrep, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 6.dp))
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 6.dp)) {
+                                Icon(Icons.Filled.Blender, null, tint = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.width(8.dp))
+                                Text(t.prepAt(formatTime(ps.prep.timestamp)), style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold)
+                            }
+                            ps.firstFeed?.let { Text(t.touchedAt(formatTime(it)), style = MaterialTheme.typography.bodyMedium) }
+                            if (now < ps.expiresAt) {
+                                Text(t.goodUntil(formatTime(ps.expiresAt), durationText(((ps.expiresAt - now) / 60_000).toInt() + 1)),
+                                    color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                            } else {
+                                Text(t.expiredAt(formatTime(ps.expiresAt)), color = MaterialTheme.colorScheme.error,
+                                    fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        Text(t.prepRule, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (isToday) Button(onClick = vm::preparedNow, modifier = Modifier.weight(1f)) { Text(t.preparedNow) }
+                            OutlinedButton(onClick = { editPrep = MilkPrep(timestamp = defaultTimestamp()) },
+                                modifier = Modifier.weight(1f)) { Text(t.addPrep) }
+                        }
                     }
                 }
             }
@@ -179,13 +224,19 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
             items(entries, key = { it.key }) { e ->
                 when (e) {
                     is FeedEntry -> EntryRow(
-                        time = formatTime(e.timestamp),
-                        title = if (e.f.breast) t.breastfeed(e.f.side) else t.mlMilk(e.f.amountMl),
+                        time = (formatTime(e.timestamp) + (e.f.endTime?.let { "–" + formatTime(it) } ?: "")),
+                        title = if (e.f.breast) t.breastfeed(e.f.side) else t.mlMilk(e.f.amountMl, e.f.approx),
                         icon = {
                             if (e.f.breast) Icon(Icons.Filled.PregnantWoman, null, tint = MaterialTheme.colorScheme.secondary)
                             else Icon(Icons.Filled.LocalDrink, null, tint = MaterialTheme.colorScheme.primary)
                         },
                         onClick = { editFeeding = e.f },
+                    )
+                    is PrepEntry -> EntryRow(
+                        time = formatTime(e.timestamp),
+                        title = t.prepEntry,
+                        icon = { Icon(Icons.Filled.Blender, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                        onClick = { editPrep = e.p },
                     )
                     is DiaperEntry -> EntryRow(
                         time = formatTime(e.timestamp),
@@ -229,6 +280,14 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
             onDelete = if (d.id != 0L) ({ vm.deleteDiaper(d); editDiaper = null }) else null,
         )
     }
+    editPrep?.let { p ->
+        PrepDialog(
+            initial = p,
+            onDismiss = { editPrep = null },
+            onSave = { vm.savePrep(it); editPrep = null },
+            onDelete = if (p.id != 0L) ({ vm.deletePrep(p); editPrep = null }) else null,
+        )
+    }
     editSleep?.let { s ->
         SleepDialog(
             initial = s,
@@ -264,7 +323,7 @@ private fun EntryRow(time: String, title: String, icon: @Composable () -> Unit, 
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(time, style = MaterialTheme.typography.titleMedium, modifier = Modifier.width(64.dp))
+        Text(time, style = MaterialTheme.typography.titleMedium, modifier = Modifier.width(if (time.length > 5) 110.dp else 64.dp))
         icon()
         Spacer(Modifier.width(12.dp))
         Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))

@@ -34,6 +34,7 @@ import com.babytracker.milk.data.Diaper
 import com.babytracker.milk.data.DiaperType
 import com.babytracker.milk.data.Feeding
 import com.babytracker.milk.data.Sleep
+import com.babytracker.milk.data.MilkPrep
 import java.time.Instant
 import java.time.ZoneId
 
@@ -51,6 +52,9 @@ fun FeedingDialog(
     var amountText by remember { mutableStateOf(if (initial.amountMl > 0) initial.amountMl.toString() else "") }
     var timestamp by remember { mutableLongStateOf(initial.timestamp) }
     var breast by remember { mutableStateOf(initial.breast) }
+    var approx by remember { mutableStateOf(initial.approx) }
+    var hasEnd by remember { mutableStateOf(initial.endTime != null) }
+    var end by remember { mutableLongStateOf(initial.endTime ?: (initial.timestamp + 30 * 60_000)) }
     var left by remember { mutableStateOf(initial.side == BreastSide.LEFT || initial.side == BreastSide.BOTH) }
     var right by remember { mutableStateOf(initial.side == BreastSide.RIGHT || initial.side == BreastSide.BOTH) }
     val amount = amountText.toIntOrNull()
@@ -91,15 +95,36 @@ fun FeedingDialog(
                             AssistChip(onClick = { amountText = a.toString() }, label = { Text("$a") })
                         }
                     }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = approx, onCheckedChange = { approx = it })
+                        Text(t.approxLabel)
+                    }
                 }
                 TimeField(t.time, timestamp) { timestamp = it }
+                if (!breast) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = hasEnd, onCheckedChange = { hasEnd = it })
+                        Text(t.overPeriod)
+                    }
+                    if (hasEnd) TimeField(t.until, end) { end = it }
+                }
             }
         },
         confirmButton = {
             TextButton(enabled = valid, onClick = {
                 val side = when { left && right -> BreastSide.BOTH; left -> BreastSide.LEFT; right -> BreastSide.RIGHT; else -> null }
+                // End is a clock time; earlier than the start means just after midnight.
+                val realEnd = if (!breast && hasEnd) {
+                    val zone = ZoneId.systemDefault()
+                    val s = Instant.ofEpochMilli(timestamp).atZone(zone)
+                    val e = Instant.ofEpochMilli(end).atZone(zone)
+                    var c = s.withHour(e.hour).withMinute(e.minute).withSecond(0).withNano(0)
+                    if (c.isBefore(s)) c = c.plusDays(1)
+                    c.toInstant().toEpochMilli()
+                } else null
                 onSave(initial.copy(timestamp = timestamp, breast = breast,
-                    side = if (breast) side else null, amountMl = if (breast) 0 else amount!!))
+                    side = if (breast) side else null, amountMl = if (breast) 0 else amount!!,
+                    approx = !breast && approx, endTime = realEnd))
             }) { Text(t.save) }
         },
         dismissButton = { DialogDismiss(onDelete, onDismiss) },
@@ -177,6 +202,29 @@ fun SleepDialog(
         confirmButton = {
             TextButton(onClick = { onSave(initial.copy(start = start, end = if (stillAsleep) null else realEnd)) }) { Text(t.save) }
         },
+        dismissButton = { DialogDismiss(onDelete, onDismiss) },
+    )
+}
+
+@Composable
+fun PrepDialog(
+    initial: MilkPrep,
+    onDismiss: () -> Unit,
+    onSave: (MilkPrep) -> Unit,
+    onDelete: (() -> Unit)?,
+) {
+    val t = LocalStrings.current
+    var timestamp by remember { mutableLongStateOf(initial.timestamp) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initial.id == 0L) t.logPrep else t.editPrep) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                TimeField(t.time, timestamp) { timestamp = it }
+                Text(t.prepRule, style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(initial.copy(timestamp = timestamp)) }) { Text(t.save) } },
         dismissButton = { DialogDismiss(onDelete, onDismiss) },
     )
 }

@@ -15,7 +15,9 @@
  *   A-G  one row per entry: Date, Time, Type, ml, id, Updated, End.
  *        You can edit or add rows by hand: Date (dd/MM/yyyy), Time (14:30 or 14h30),
  *        Type (sữa / ti mẹ / ti mẹ trái / ti mẹ phải / ti mẹ trái + phải / bỉm tè / bỉm ị / bỉm tè + ị / ngủ),
- *        ml (for sữa), End (wake-up time, for ngủ; earlier than Time = next day).
+ *        ml (for sữa; type ~110 for an estimate, it stays a number you can add up),
+ *        End (wake-up time for ngủ, or end of a feeding range like 15h-16h; earlier than Time = next day).
+ *        "pha sữa" rows are bottle preparation times (not counted as feeding).
  *        Leave id empty; the script fills it.
  *   I-P  totals per day (00:00 to 24:00) with a note in Keep style, plus a chart. Rebuilt on every sync.
  */
@@ -162,6 +164,7 @@ function readAll_() {
     if (!n) return;
     var range = sh.getRange(2, 1, n, NCOL);
     var values = range.getValues();
+    var formats = range.getNumberFormats();
     var changed = false;
     for (var i = 0; i < values.length; i++) {
       var r = values[i];
@@ -169,6 +172,12 @@ function readAll_() {
       var type = String(r[COL.type]).trim();
       if (!date || !type) continue;
       if (!r[COL.uid]) { r[COL.uid] = Utilities.getUuid(); r[COL.updated] = Date.now(); changed = true; }
+      // "~110" typed by hand is text: turn it into the number 110 shown as ~110 so sums still work.
+      var mlCell = r[COL.ml], approx = /~/.test(String(formats[i][COL.ml]));
+      if (typeof mlCell === 'string' && /^\s*~\s*\d+/.test(mlCell)) {
+        mlCell = Number(mlCell.replace(/[^\d.]/g, '')); approx = true;
+        sh.getRange(i + 2, COL.ml + 1).setValue(mlCell).setNumberFormat(APPROX_FORMAT);
+      }
       var uid = String(r[COL.uid]);
       where[uid] = { sheet: sh, row: i + 2 };
       rows.push({
@@ -176,9 +185,10 @@ function readAll_() {
         date: date,
         time: fromSheetTime_(r[COL.time]) || '12:00',
         type: type,
-        ml: Number(r[COL.ml]) || 0,
+        ml: Number(mlCell) || 0,
         updated: Number(r[COL.updated]) || 0,
         end: fromSheetTime_(r[COL.end]),
+        approx: approx,
       });
     }
     if (changed) {
@@ -189,6 +199,9 @@ function readAll_() {
 }
 
 function isBottle_(type) { return classify_(type) === 'bottle'; }
+
+const APPROX_FORMAT = '"~"0';
+function mlFormat_(u) { return isBottle_(u.type) && u.approx ? APPROX_FORMAT : '0'; }
 
 function applyChanges_(upserts, deletes) {
   var where = readAll_().where;
@@ -201,9 +214,11 @@ function applyChanges_(upserts, deletes) {
     var target = tabName_(u.date);
     if (at && at.sheet.getName() === target) {
       at.sheet.getRange(at.row, 1, 1, NCOL).setValues([row]);
+      at.sheet.getRange(at.row, COL.ml + 1).setNumberFormat(mlFormat_(u));
     } else {
       if (at) toDelete.push(at); // moved to another month
-      (appends[target] = appends[target] || { date: u.date, rows: [] }).rows.push(row);
+      var a = (appends[target] = appends[target] || { date: u.date, rows: [], formats: [] });
+      a.rows.push(row); a.formats.push([mlFormat_(u)]);
     }
   });
   deletes.forEach(function (uid) { if (where[uid]) toDelete.push(where[uid]); });
@@ -215,10 +230,15 @@ function applyChanges_(upserts, deletes) {
     var g = bySheet[name];
     var n = dataRowCount_(g.sheet);
     var values = g.sheet.getRange(2, 1, n, NCOL).getValues();
+    var mlFormats = g.sheet.getRange(2, COL.ml + 1, n, 1).getNumberFormats();
     var drop = {}; g.rows.forEach(function (r) { drop[r - 2] = true; });
     var kept = values.filter(function (_, i) { return !drop[i]; });
+    var keptFormats = mlFormats.filter(function (_, i) { return !drop[i]; });
     g.sheet.getRange(2, 1, n, NCOL).clearContent();
-    if (kept.length) g.sheet.getRange(2, 1, kept.length, NCOL).setValues(kept);
+    if (kept.length) {
+      g.sheet.getRange(2, 1, kept.length, NCOL).setValues(kept);
+      g.sheet.getRange(2, COL.ml + 1, kept.length, 1).setNumberFormats(keptFormats);
+    }
   });
 
   Object.keys(appends).forEach(function (name) {
@@ -228,6 +248,7 @@ function applyChanges_(upserts, deletes) {
     sh.getRange(start, 2, rows.length, 1).setNumberFormat('@');
     sh.getRange(start, 7, rows.length, 1).setNumberFormat('@');
     sh.getRange(start, 1, rows.length, NCOL).setValues(rows);
+    sh.getRange(start, COL.ml + 1, rows.length, 1).setNumberFormats(appends[name].formats);
   });
 
   // Keep each tab's entries in time order.
@@ -250,9 +271,10 @@ function simplify_(s) {
 
 function classify_(type) {
   var s = simplify_(type);
+  if (/\bpha\b/.test(s)) return 'prep';
   if (/\bngu\b/.test(s)) return 'sleep';
   if (/\bti\s*me\b/.test(s)) return 'breast';
-  var pee = /\bte\b/.test(s), poop = /\b(i|ia|cut|phan)\b/.test(s);
+  var pee = /\bte\b/.test(s), poop = /\b(i|ia|cut|phan|phot)\b/.test(s);
   if (pee && poop) return 'both';
   if (poop) return 'poop';
   if (pee) return 'pee';
@@ -277,7 +299,7 @@ function rebuildSummaries_(rows) {
   var byTab = {};
   function dayOf(date) {
     var tab = byTab[tabName_(date)] = byTab[tabName_(date)] || {};
-    return tab[date] || (tab[date] = { ml: 0, bottles: 0, breast: 0, sleep: 0, pee: 0, poop: 0, lines: {}, order: [] });
+    return tab[date] || (tab[date] = { ml: 0, approx: false, bottles: 0, breast: 0, sleep: 0, pee: 0, poop: 0, lines: {}, order: [] });
   }
   rows.slice().sort(function (a, b) { return (a.date + a.time).localeCompare(b.date + b.time); }).forEach(function (r) {
     var d = dayOf(r.date);
@@ -296,7 +318,17 @@ function rebuildSummaries_(rows) {
       d.order.push(key);
       return;
     }
-    else if (kind === 'bottle') { d.ml += r.ml; d.bottles++; part = r.ml + 'ml'; }
+    else if (kind === 'prep') { part = 'pha sữa'; }
+    else if (kind === 'bottle') {
+      d.ml += r.ml; d.bottles++; if (r.approx) d.approx = true;
+      part = (r.approx ? '~' : '') + r.ml + 'ml';
+      if (r.end) { // feeding over a period gets its own line: "15h-16h 130ml"
+        var fkey = r.time + '#feed' + d.order.length;
+        d.lines[fkey] = [keepTime_(r.time) + '-' + keepTime_(r.end) + ' ' + part];
+        d.order.push(fkey);
+        return;
+      }
+    }
     else if (kind === 'breast') { d.breast++; part = breastLabel_(r.type); }
     else {
       if (kind !== 'poop') d.pee++;
@@ -307,17 +339,19 @@ function rebuildSummaries_(rows) {
     d.lines[r.time].push(part);
   });
 
-  var rank = function (p) { return /ml$/.test(p) ? 0 : /^ti mẹ/.test(p) ? 1 : 2; };
+  var rank = function (p) { return p === 'pha sữa' ? -1 : /ml$/.test(p) ? 0 : /^ti mẹ/.test(p) ? 1 : 2; };
   monthTabs_().forEach(function (sh) {
     var days = byTab[sh.getName()] || {};
     var out = [SUMMARY_HEADERS];
+    var totalFormats = [];
     Object.keys(days).sort().forEach(function (date) {
       var d = days[date];
       var note = d.order.map(function (t) {
-        if (/#sleep$/.test(t)) return d.lines[t][0];
+        if (/#(sleep|feed)/.test(t)) return d.lines[t][0];
         return keepTime_(t) + ' ' + d.lines[t].sort(function (a, b) { return rank(a) - rank(b); }).join(' + ');
       }).join('\n');
       out.push([toSheetDate_(date), d.ml, d.bottles, d.breast, Math.round(d.sleep / 6) / 10, d.pee, d.poop, note]);
+      totalFormats.push([d.approx ? APPROX_FORMAT : '0']);
     });
     var maxRows = Math.max(sh.getLastRow(), out.length);
     // Clear H onwards (older versions put the summary in H-N).
@@ -326,6 +360,7 @@ function rebuildSummaries_(rows) {
     sh.getRange(2, SUMMARY_COL, Math.max(out.length - 1, 1), 1).setNumberFormat('dd/MM/yyyy');
     sh.getRange(1, SUMMARY_COL + SUMMARY_HEADERS.length - 1, maxRows, 1).setWrap(true);
     sh.getRange(1, SUMMARY_COL, out.length, SUMMARY_HEADERS.length).setValues(out);
+    if (totalFormats.length) sh.getRange(2, SUMMARY_COL + 1, totalFormats.length, 1).setNumberFormats(totalFormats);
     sh.getRange(1, SUMMARY_COL, 1, SUMMARY_HEADERS.length).setFontWeight('bold');
     sh.getCharts().forEach(function (c) { sh.removeChart(c); });
     if (out.length > 1) {
@@ -374,7 +409,7 @@ const PAGE_HTML = String.raw`<!DOCTYPE html>
   .counts div { text-align:center; } .counts b { display:block; font-size:30px; }
   .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; }
   .entry { display:flex; gap:12px; padding:12px 2px; border-bottom:1px solid var(--line); cursor:pointer; }
-  .entry .t { width:52px; font-weight:600; }
+  .entry .t { width:52px; font-weight:600; white-space:nowrap; flex-shrink:0; }
   .status { font-size:12px; color:var(--mute); text-align:center; min-height:16px; }
   .err { color:#d33; }
   nav { position:fixed; bottom:0; left:0; right:0; display:flex; background:var(--card); border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
@@ -415,6 +450,14 @@ const PAGE_HTML = String.raw`<!DOCTYPE html>
       <div id="milkSub"></div>
     </div>
     <div class="card">
+      <div class="label" id="prepLabel"></div>
+      <div style="font-size:20px;font-weight:700;margin:6px 0" id="prepAt"></div>
+      <div id="prepTouched"></div>
+      <div id="prepUntil" style="font-weight:700"></div>
+      <div class="status" style="text-align:left" id="prepRule"></div>
+      <div class="row" style="margin-top:8px"><button id="prepBtn"></button><button class="ghost" id="addPrep"></button></div>
+    </div>
+    <div class="card">
       <div class="label" id="sleepLabel"></div>
       <div style="font-size:24px;font-weight:700;margin:6px 0" id="sleepTotal"></div>
       <div id="sleepNow" style="color:var(--sleep)"></div>
@@ -450,7 +493,7 @@ const PAGE_HTML = String.raw`<!DOCTYPE html>
 <div id="modal" class="modal hidden"><div class="sheet" id="sheet"></div></div>
 
 <script>
-var WEB_VERSION = '3.2';
+var WEB_VERSION = '3.3';
 var EXEC_URL = '__EXEC_URL__'; // filled in by the script when the page is served
 // Storage can be blocked in some embedded/private browsers: fall back to memory.
 var store = (function(){ var mem={}; try { store.setItem('bmt_t','1'); localStorage.removeItem('bmt_t'); return localStorage; }
@@ -463,7 +506,11 @@ var T = {
     log:'Log', nothing:'Nothing logged yet.', addFeeding:'+ Add feeding', editFeeding:'Edit feeding', bottle:'Bottle', breast:'Breast',
     left:'Left', right:'Right', pickSide:'Tick left and/or right', ml:'Amount (ml)', date:'Date', time:'Time', save:'Save', cancel:'Cancel', del:'Delete',
     logDiaper:'Log diaper', editDiaper:'Edit diaper', logSleep:'Log sleep', editSleep:'Edit sleep', start:'Fell asleep', end:'Woke up', still:'Still asleep',
-    mlMilk:function(n){return n+' ml milk';}, bf:function(s){return 'Breastfeed'+(s?' ('+({l:'left',r:'right',b:'left + right'})[s]+')':'');},
+    mlMilk:function(n,a){return (a?'about ':'')+n+' ml milk';}, approx:'About (not exact)', period:'Over a period', until:'Until',
+    prep:'Milk prepared', prepNow:'Prepared now', addPrep:'+ Add time', logPrep:'Log milk prep', editPrep:'Edit milk prep', prepE:'Milk prepared',
+    prepAt:function(t){return 'Prepared at '+t;}, touched:function(t){return 'Baby started drinking at '+t;},
+    goodUntil:function(t,l){return 'Good until '+t+' ('+l+' left)';}, expired:function(t){return 'Expired at '+t+'. Throw it away.';},
+    noPrep:'No bottle prepared recently.', prepRule:'Usable 2h after preparing, or 1h after the baby starts drinking.', bf:function(s){return 'Breastfeed'+(s?' ('+({l:'left',r:'right',b:'left + right'})[s]+')':'');},
     diaperE:function(k){return 'Diaper: '+({pee:'Pee',poop:'Poop',both:'Pee + poop'})[k];},
     sleepE:function(a,b,d){return b?'Sleep '+a+'–'+b+' ('+d+')':'Sleeping since '+a;},
     loading:'Loading…', saving:'Saving…', synced:function(t){return 'Synced at '+t;}, failed:function(e){return 'Not saved: '+e;},
@@ -481,7 +528,11 @@ var T = {
     log:'Nhật ký', nothing:'Chưa có gì.', addFeeding:'+ Thêm cữ ăn', editFeeding:'Sửa cữ ăn', bottle:'Bình', breast:'Ti mẹ',
     left:'Trái', right:'Phải', pickSide:'Chọn bên trái và/hoặc phải', ml:'Lượng (ml)', date:'Ngày', time:'Giờ', save:'Lưu', cancel:'Hủy', del:'Xóa',
     logDiaper:'Ghi bỉm', editDiaper:'Sửa bỉm', logSleep:'Ghi giấc ngủ', editSleep:'Sửa giấc ngủ', start:'Bắt đầu ngủ', end:'Thức dậy', still:'Vẫn đang ngủ',
-    mlMilk:function(n){return n+' ml sữa';}, bf:function(s){return 'Ti mẹ'+(s?' ('+({l:'trái',r:'phải',b:'trái + phải'})[s]+')':'');},
+    mlMilk:function(n,a){return (a?'khoảng ':'')+n+' ml sữa';}, approx:'Khoảng (không chính xác)', period:'Trong một khoảng thời gian', until:'Đến',
+    prep:'Pha sữa', prepNow:'Vừa pha sữa', addPrep:'+ Thêm giờ pha', logPrep:'Ghi giờ pha sữa', editPrep:'Sửa giờ pha sữa', prepE:'Pha sữa',
+    prepAt:function(t){return 'Pha lúc '+t;}, touched:function(t){return 'Bé bắt đầu ăn lúc '+t;},
+    goodUntil:function(t,l){return 'Dùng được đến '+t+' (còn '+l+')';}, expired:function(t){return 'Hết hạn lúc '+t+'. Đổ bỏ.';},
+    noPrep:'Gần đây chưa pha bình nào.', prepRule:'Dùng được 2 tiếng sau khi pha, hoặc 1 tiếng sau khi bé chạm miệng vào bình.', bf:function(s){return 'Ti mẹ'+(s?' ('+({l:'trái',r:'phải',b:'trái + phải'})[s]+')':'');},
     diaperE:function(k){return 'Bỉm: '+({pee:'Tè',poop:'Ị',both:'Tè + ị'})[k];},
     sleepE:function(a,b,d){return b?'Ngủ '+a+'–'+b+' ('+d+')':'Đang ngủ từ '+a;},
     loading:'Đang tải…', saving:'Đang lưu…', synced:function(t){return 'Đã đồng bộ lúc '+t;}, failed:function(e){return 'Chưa lưu được: '+e;},
@@ -507,12 +558,13 @@ function dur(m){ return m>=60 ? Math.floor(m/60)+'h'+(m%60?pad(m%60):'') : m+'m'
 function uid(){ return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'w'+Date.now()+Math.random().toString(16).slice(2); }
 function simplify(s){ return String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/đ/g,'d'); }
 function kind(r){ var s=simplify(r.type);
+  if (/\bpha\b/.test(s)) return 'prep';
   if (/\bngu\b/.test(s)) return 'sleep';
   if (/\bti\s*me\b/.test(s)) return 'breast';
-  var a=/\bte\b/.test(s), b=/\b(i|ia|cut|phan)\b/.test(s);
+  var a=/\bte\b/.test(s), b=/\b(i|ia|cut|phan|phot)\b/.test(s);
   if (a&&b) return 'both'; if (b) return 'poop'; if (a) return 'pee'; return 'bottle'; }
 function side(r){ var s=simplify(r.type), l=/\btrai\b/.test(s), rr=/\bphai\b/.test(s); return l&&rr?'b':l?'l':rr?'r':''; }
-var TYPE = { bottle:'sữa', pee:'bỉm tè', poop:'bỉm ị', both:'bỉm tè + ị', sleep:'ngủ' };
+var TYPE = { bottle:'sữa', pee:'bỉm tè', poop:'bỉm ị', both:'bỉm tè + ị', sleep:'ngủ', prep:'pha sữa' };
 function breastType(sd){ return 'ti mẹ' + ({l:' trái', r:' phải', b:' trái + phải'}[sd] || ''); }
 
 /** Minutes of sleep inside the day d (00:00-24:00); ongoing sleep counts until now. */
@@ -529,11 +581,22 @@ function sleepOn(d){
   return total;
 }
 function stats(d){
-  var o={ml:0,bottles:0,breast:0,pee:0,poop:0,sleep:sleepOn(d)};
+  var o={ml:0,approx:false,bottles:0,breast:0,pee:0,poop:0,sleep:sleepOn(d)};
   S.rows.forEach(function(r){ if (r.date!==d) return; var k=kind(r);
-    if (k==='bottle'){o.ml+=r.ml;o.bottles++;} else if (k==='breast') o.breast++;
+    if (k==='bottle'){o.ml+=r.ml;o.bottles++;if(r.approx)o.approx=true;} else if (k==='breast') o.breast++;
     else if (k==='pee') o.pee++; else if (k==='poop') o.poop++; else if (k==='both'){o.pee++;o.poop++;} });
   return o;
+}
+function ts(r, hm){ var p=r.date.split('-'), t=(hm||r.time).split(':'); return new Date(+p[0],p[1]-1,+p[2],+t[0],+t[1]).getTime(); }
+function fmtTime(ms){ var d=new Date(ms); return pad(d.getHours())+':'+pad(d.getMinutes()); }
+/** Latest prepared bottle: usable 2h after prep, or 1h after the first bottle feeding after it. */
+function prepStatus(){
+  var preps=S.rows.filter(function(r){return kind(r)==='prep';}).sort(function(a,b){return ts(b)-ts(a);});
+  if (!preps.length) return null;
+  var p=ts(preps[0]), limit=p+2*3600e3;
+  var first=S.rows.filter(function(r){ if(kind(r)!=='bottle') return false; var x=ts(r); return x>p && x<limit; })
+    .map(function(r){return ts(r);}).sort()[0];
+  return { prep:p, first:first, expires: first ? Math.min(limit, first+3600e3) : limit };
 }
 function ongoing(){ var x=S.rows.filter(function(r){return kind(r)==='sleep' && !r.end;}); x.sort(function(a,b){return (b.date+b.time).localeCompare(a.date+a.time);}); return x[0]; }
 
@@ -576,7 +639,7 @@ function save(upserts, deletes){
 }
 var lastSync='';
 function status(msg, err){ var el=$('status'); el.textContent=msg; el.className='status'+(err?' err':''); }
-function row(date,time,type,ml,end,id){ return {uid:id||uid(), date:date, time:time, type:type, ml:ml||0, end:end||'', updated:Date.now()}; }
+function row(date,time,type,ml,end,id,approx){ return {uid:id||uid(), date:date, time:time, type:type, ml:ml||0, end:end||'', approx:!!approx, updated:Date.now()}; }
 
 // ---- rendering ----
 function render(){
@@ -589,7 +652,16 @@ function render(){
   var p=d.split('-');
   $('dayTitle').textContent = isToday ? L.today : new Date(+p[0],p[1]-1,+p[2]).toLocaleDateString(S.lang==='vi'?'vi-VN':'en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric'});
   $('next').disabled = isToday;
-  $('milkLabel').textContent = isToday?L.milkToday:L.milkDay; $('milkTotal').textContent = st.ml+' ml';
+  $('milkLabel').textContent = isToday?L.milkToday:L.milkDay; $('milkTotal').textContent = (st.approx?'~':'')+st.ml+' ml';
+  var ps=prepStatus(), now=Date.now(); if (ps && now-ps.expires>6*3600e3) ps=null;
+  $('prepLabel').textContent=L.prep; $('prepRule').textContent=L.prepRule;
+  $('prepAt').textContent = ps ? L.prepAt(fmtTime(ps.prep)) : L.noPrep;
+  $('prepTouched').textContent = ps && ps.first ? L.touched(fmtTime(ps.first)) : '';
+  var pu=$('prepUntil');
+  if (!ps) pu.textContent='';
+  else if (now<ps.expires){ pu.textContent=L.goodUntil(fmtTime(ps.expires), dur(Math.floor((ps.expires-now)/60000)+1)); pu.style.color='var(--p)'; }
+  else { pu.textContent=L.expired(fmtTime(ps.expires)); pu.style.color='#d33'; }
+  $('prepBtn').textContent=L.prepNow; $('prepBtn').classList.toggle('hidden', !isToday); $('addPrep').textContent=L.addPrep;
   $('milkSub').textContent = L.bottles(st.bottles) + (st.breast? ', '+L.breasts(st.breast):'');
   $('sleepLabel').textContent=L.sleep; $('sleepTotal').textContent=L.asleep(st.sleep);
   var og=ongoing(); $('sleepNow').textContent = og ? L.since(og.time) : '';
@@ -602,11 +674,12 @@ function render(){
   var items=S.rows.filter(function(r){return r.date===d;}).sort(function(a,b){return b.time.localeCompare(a.time);});
   $('log').innerHTML = items.length ? items.map(function(r){
     var k=kind(r), txt, color;
-    if (k==='bottle'){txt=L.mlMilk(r.ml);color='var(--p)';}
+    if (k==='bottle'){txt=L.mlMilk(r.ml,r.approx);color='var(--p)';}
+    else if (k==='prep'){txt=L.prepE;color='var(--mute)';}
     else if (k==='breast'){txt=L.bf(side(r));color='var(--breast)';}
     else if (k==='sleep'){var m=r.end?(mins(r.end)-mins(r.time)+1440)%1440:0; txt=L.sleepE(r.time,r.end,dur(m));color='var(--sleep)';}
     else {txt=L.diaperE(k);color=k==='pee'?'var(--pee)':'var(--poop)';}
-    return '<div class="entry" data-uid="'+esc(r.uid)+'"><span class="t">'+esc(r.time)+'</span><span><span class="dot" style="background:'+color+'"></span>'+esc(txt)+'</span></div>';
+    return '<div class="entry" data-uid="'+esc(r.uid)+'"><span class="t"'+(k==='bottle'&&r.end?' style="width:110px"':'')+'>'+esc(r.time+(k==='bottle'&&r.end?'–'+r.end:''))+'</span><span><span class="dot" style="background:'+color+'"></span>'+esc(txt)+'</span></div>';
   }).join('') : '<div class="status" style="text-align:left">'+L.nothing+'</div>';
   // progress
   $('progTitle').textContent=L.progress;
@@ -664,11 +737,16 @@ function feedDialog(r){
   openSheet('<h2>'+(isNew?L.addFeeding.replace('+ ',''):L.editFeeding)+'</h2>'+
     '<div class="chips"><button class="chip'+(k!=='breast'?' on':'')+'" id="fBottle">'+L.bottle+'</button><button class="chip'+(k==='breast'?' on':'')+'" id="fBreast">'+L.breast+'</button></div>'+
     '<div id="fMlBox" class="field"><label>'+L.ml+'</label><input type="number" inputmode="numeric" id="fMl" value="'+(r&&k==='bottle'?r.ml:'')+'">'+
-      '<div class="chips" style="margin-top:8px">'+[30,60,90,120,150,180].map(function(n){return '<button class="chip" data-ml="'+n+'">'+n+'</button>';}).join('')+'</div></div>'+
+      '<div class="chips" style="margin-top:8px">'+[30,60,90,120,150,180].map(function(n){return '<button class="chip" data-ml="'+n+'">'+n+'</button>';}).join('')+'</div>'+
+      '<div class="field"><label><input type="checkbox" id="fApprox"'+(r&&r.approx?' checked':'')+'> '+L.approx+'</label></div></div>'+
     '<div id="fSideBox" class="field"><label><input type="checkbox" id="fL"'+(sd==='l'||sd==='b'?' checked':'')+'> '+L.left+'</label> <label><input type="checkbox" id="fR"'+(sd==='r'||sd==='b'?' checked':'')+'> '+L.right+'</label><div class="status err" style="text-align:left" id="fSideErr"></div></div>'+
-    dateTimeFields(r?r.date:S.date, r?r.time:defaults()) + buttons(!isNew));
+    dateTimeFields(r?r.date:S.date, r?r.time:defaults()) +
+    '<div id="fPeriodBox"><div class="field"><label><input type="checkbox" id="fPeriod"'+(r&&r.end?' checked':'')+'> '+L.period+'</label></div>'+
+    '<div class="field" id="fUntilBox"><label>'+L.until+'</label><input type="time" id="fUntil" value="'+(r&&r.end?r.end:'')+'"></div></div>' + buttons(!isNew));
   var breast = k==='breast';
-  function mode(){ $('fBottle').className='chip'+(breast?'':' on'); $('fBreast').className='chip'+(breast?' on':''); $('fMlBox').classList.toggle('hidden',breast); $('fSideBox').classList.toggle('hidden',!breast); }
+  function per(){ $('fUntilBox').classList.toggle('hidden', !$('fPeriod').checked); }
+  $('fPeriod').onchange=per; per();
+  function mode(){ $('fBottle').className='chip'+(breast?'':' on'); $('fBreast').className='chip'+(breast?' on':''); $('fMlBox').classList.toggle('hidden',breast); $('fSideBox').classList.toggle('hidden',!breast); $('fPeriodBox').classList.toggle('hidden',breast); }
   mode();
   $('fBottle').onclick=function(){breast=false;mode();}; $('fBreast').onclick=function(){breast=true;mode();};
   document.querySelectorAll('[data-ml]').forEach(function(b){ b.onclick=function(){ $('fMl').value=b.getAttribute('data-ml'); }; });
@@ -678,7 +756,8 @@ function feedDialog(r){
       if (!s && !oldNoSide){ $('fSideErr').textContent=L.pickSide; return false; }
       return row(date,time,breastType(s),0,'',r&&r.uid); }
     var ml=parseInt($('fMl').value,10); if(!(ml>0&&ml<=2000)) { $('fMl').focus(); return false; }
-    return row(date,time,TYPE.bottle,ml,'',r&&r.uid);
+    var until = $('fPeriod').checked ? $('fUntil').value : '';
+    return row(date,time,TYPE.bottle,ml,until,r&&r.uid,$('fApprox').checked);
   });
 }
 function diaperDialog(r, preset){
@@ -698,6 +777,11 @@ function sleepDialog(r){
   $('fStill').onchange=upd; upd();
   wire(r, function(){ var date=$('fDate').value, time=$('fTime').value; if(!date||!time) return false;
     return row(date,time,TYPE.sleep,0,$('fStill').checked?'':$('fEnd').value,r&&r.uid); });
+}
+function prepDialog(r){
+  var L=t();
+  openSheet('<h2>'+(r?L.editPrep:L.logPrep)+'</h2>'+dateTimeFields(r?r.date:S.date, r?r.time:defaults())+'<div class="status" style="text-align:left">'+L.prepRule+'</div>'+buttons(!!r));
+  wire(r, function(){ var date=$('fDate').value, time=$('fTime').value; if(!date||!time) return false; return row(date,time,TYPE.prep,0,'',r&&r.uid); });
 }
 function wire(r, build){
   $('fCancel').onclick=closeSheet;
@@ -720,7 +804,10 @@ $('sleepBtn').onclick=function(){ var og=ongoing();
   else save([row(todayISO(),nowHM(),TYPE.sleep,0,'')],[]); };
 document.querySelectorAll('[data-diaper]').forEach(function(b){ b.onclick=function(){ diaperDialog(null,b.getAttribute('data-diaper')); }; });
 $('log').onclick=function(e){ var el=e.target.closest('.entry'); if(!el) return; var r=S.rows.filter(function(x){return x.uid===el.getAttribute('data-uid');})[0]; if(!r) return;
-  var k=kind(r); if (k==='bottle'||k==='breast') feedDialog(r); else if (k==='sleep') sleepDialog(r); else diaperDialog(r); };
+  var k=kind(r); if (k==='bottle'||k==='breast') feedDialog(r); else if (k==='sleep') sleepDialog(r); else if (k==='prep') prepDialog(r); else diaperDialog(r); };
+$('prepBtn').onclick=function(){ save([row(todayISO(),nowHM(),TYPE.prep,0,'')],[]); };
+$('addPrep').onclick=function(){ prepDialog(null); };
+setInterval(function(){ if (S.view==='day' && !document.hidden) render(); }, 30000);
 $('ranges').onclick=function(e){ var n=e.target.getAttribute('data-range'); if(n){ S.range=+n; render(); } };
 $('langs').onclick=function(e){ var l=e.target.getAttribute('data-lang'); if(l){ S.lang=l; store.setItem('bmt_lang',l); if (lastSync) status(t().synced(lastSync)); render(); } };
 $('logout').onclick=function(){ store.removeItem('bmt_key'); S.key=''; S.rows=[]; showLogin(); };

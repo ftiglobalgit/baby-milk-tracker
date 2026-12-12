@@ -47,14 +47,17 @@ What the importer understands:
 | In the note | Becomes |
 | --- | --- |
 | `1/12` or `20/08/2026` | start of a day (no year = this year, or last year if the date is still ahead) |
-| `2h40 20ml`, `3h 80`, `00h: 100`, `6h30-7h30 80ml` | bottle feeding at that time (first time of a range) |
+| `2h40 20ml`, `3h 80`, `00h: 100`, `16h5 bỉm tắm + 80ml` | bottle feeding at that time |
+| `6h30-7h30 80ml`, `15-16h 130ml` | bottle feeding over that period (start and end are both kept) |
+| `3h53 ~110ml` | estimated amount, shown as "about 110 ml" and `~110` in the Sheet |
+| `22h28 pha sữa` | time a bottle was prepared |
 | `ti mẹ`, `ti mẹ trái`, `ti mẹ phải` | breastfeeding (no ml), with the side if written |
 | `13h-15h30 ngủ` | sleep from 13:00 to 15:30 (an end before the start means the next morning) |
 | `bỉm tè` | pee diaper |
-| `bỉm ị`, `phọt cứt` | poop diaper (with `tè` on the same line it counts as both) |
+| `bỉm ị`, `phọt`, `phọt cứt` | poop diaper (with `tè` on the same line it counts as both) |
 | a line with only a number, like `130` | bottle feeding with no time, placed at 12:00 |
 
-Lines it does not understand (for example `22h28 pha sữa` or `còn 280`) are listed in the preview and not imported.
+Lines it does not understand (for example `còn 280`) are listed in the preview and not imported.
 
 ## What the Sheet looks like
 
@@ -62,7 +65,9 @@ Each month tab (`12_2026`, `11_2026`, ...) has:
 
 - **Columns A-G**: one row per entry (Date, Time, Type, ml, id, Updated, End). You can edit these by hand, or add a row
   (Date, Time, Type such as `sữa` / `ti mẹ trái` / `ti mẹ phải` / `bỉm tè` / `bỉm ị` / `bỉm tè + ị` / `ngủ`, ml for `sữa`,
-  End = wake-up time for `ngủ`). Leave **id** empty; it is filled in on the next sync.
+  End = wake-up time for `ngủ` or end of a feeding period, `pha sữa` = bottle prepared). For an estimate type `~110` in the ml
+  column: the script turns it into the number 110 displayed as `~110`, so SUM and other formulas still work.
+  Leave **id** empty; it is filled in on the next sync.
   To delete an entry, delete it in the app (deleting rows in the Sheet also works).
 - **Columns I-P**: totals per day (00:00 to 24:00): total ml, bottles, breastfeeds, hours of sleep (a sleep past midnight
   is split between the two days), pee, poop, and a note written in your Keep style, e.g. `2h40 20ml + bỉm tè`, `13h-15h30 ngủ`.

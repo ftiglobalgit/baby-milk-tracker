@@ -39,7 +39,8 @@ class SheetMapperTest {
         assertEquals(LocalDateTime.of(2026, 12, 3, 0, 25).atZone(zone).toInstant().toEpochMilli(), p.f.timestamp)
         val poop = SheetMapper.parse(SheetRow("y", "2026-12-03", "7:30", "ị", 0, 0), zone) as SheetMapper.AsDiaper
         assertEquals(DiaperType.POOP, poop.d.type)
-        assertNull(SheetMapper.parse(SheetRow("z", "2026-12-03", "7:30", "pha sữa", 0, 0), zone))
+        assertTrue(SheetMapper.parse(SheetRow("z", "2026-12-03", "7:30", "pha sữa", 0, 0), zone) is SheetMapper.AsPrep)
+        assertNull(SheetMapper.parse(SheetRow("z", "2026-12-03", "7:30", "ghi chú", 0, 0), zone))
     }
 }
 
@@ -85,5 +86,55 @@ class UpdateCheckerTest {
             java.io.File("../dist/version.json").readText())
         assertTrue(u.versionCode >= 5)
         assertTrue(u.apkUrl.startsWith("https://"))
+    }
+}
+
+class NovemberLinesTest {
+    private val zone = ZoneId.of("Asia/Ho_Chi_Minh")
+    private fun at(d: Int, h: Int, m: Int = 0) = LocalDateTime.of(2026, 11, d, h, m).atZone(zone).toInstant().toEpochMilli()
+
+    @Test
+    fun parsesLinesThatWereSkipped() {
+        val text = """
+            Bo ăn tháng 11
+            4/11
+            22h28 pha sữa
+            3h53 ~110ml
+            15-16h 130ml
+            16h5 bỉm tắm + 80ml
+            19h-20h ~70ml
+            13h30 phọt
+            21h20
+        """.trimIndent()
+        val r = com.babytracker.milk.data.KeepParser.parse(text, zone, java.time.LocalDate.of(2026, 12, 12))
+        assertEquals(listOf(at(4, 22, 28)), r.preps.map { it.timestamp })
+        assertEquals(listOf(110, 130, 80, 70), r.feedings.map { it.amountMl })
+        assertEquals(listOf(true, false, false, true), r.feedings.map { it.approx })
+        assertEquals(at(4, 15), r.feedings[1].timestamp)
+        assertEquals(at(4, 16), r.feedings[1].endTime)
+        assertEquals(at(4, 16, 5), r.feedings[2].timestamp)
+        assertEquals(at(4, 20), r.feedings[3].endTime)
+        assertEquals(DiaperType.POOP, r.diapers.single().type)
+        assertEquals(listOf("Bo ăn tháng 11", "21h20"), r.skipped)
+    }
+
+    @Test
+    fun approxAndRangeRoundTripThroughSheet() {
+        val f = Feeding(timestamp = at(4, 15), endTime = at(4, 16), amountMl = 130, approx = true, uid = "x")
+        val row = SheetMapper.row(f, zone)
+        assertEquals("16:00", row.end); assertTrue(row.approx)
+        val back = (SheetMapper.parse(row, zone) as SheetMapper.AsFeeding).f
+        assertEquals(at(4, 16), back.endTime); assertTrue(back.approx)
+        val prep = SheetMapper.parse(SheetRow("p", "2026-11-04", "22:28", "pha sữa", 0, 0), zone)
+        assertTrue(prep is SheetMapper.AsPrep)
+    }
+
+    @Test
+    fun milkExpiry() {
+        val rules = com.babytracker.milk.data.MilkRules
+        val prep = at(4, 10)
+        assertEquals(at(4, 12), rules.expiry(prep, null))
+        assertEquals(at(4, 11, 30), rules.expiry(prep, at(4, 10, 30)))
+        assertEquals(at(4, 12), rules.expiry(prep, at(4, 11, 30))) // 1h after touch would pass the 2h limit
     }
 }

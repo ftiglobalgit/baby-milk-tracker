@@ -67,7 +67,8 @@ class KeepParserTest {
         assertEquals(listOf(100, 0, 70), r.feedings.map { it.amountMl })
         assertTrue(r.feedings[1].breast)
         assertEquals(listOf(DiaperType.PEE, DiaperType.BOTH), r.diapers.map { it.type })
-        assertEquals(listOf("22h28 pha sữa"), r.skipped)
+        assertTrue(r.skipped.isEmpty())
+        assertEquals(1, r.preps.size)
         assertEquals(LocalDate.of(2026, 10, 1), dateOf(r.feedings[0].timestamp))
     }
 

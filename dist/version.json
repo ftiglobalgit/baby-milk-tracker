@@ -1,6 +1,6 @@
 {
-  "versionCode": 5,
-  "versionName": "3.2",
+  "versionCode": 6,
+  "versionName": "3.3",
   "apk": "https://github.com/ftiglobalgit/baby-milk-tracker/raw/main/dist/BabyMilkTracker.apk",
-  "notes": "Check for updates button in Settings > About."
+  "notes": "Khoảng (~) cho lượng sữa, giờ pha sữa với hạn dùng, cữ ăn theo khoảng giờ (15-16h). Approximate amounts, milk prep with use-by time, feeding over a period."
 }

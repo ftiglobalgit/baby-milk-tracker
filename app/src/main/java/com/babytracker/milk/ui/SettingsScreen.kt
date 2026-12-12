@@ -133,14 +133,14 @@ private fun ImportCard(vm: TrackerViewModel) {
 
             preview?.let { r ->
                 val zone = ZoneId.systemDefault()
-                val days = (r.feedings.map { it.timestamp } + r.diapers.map { it.timestamp } + r.sleeps.map { it.start })
+                val days = (r.feedings.map { it.timestamp } + r.diapers.map { it.timestamp } + r.sleeps.map { it.start } + r.preps.map { it.timestamp })
                     .map { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }.distinct().sorted()
                 val f = DateTimeFormatter.ofPattern("d/M/yyyy")
                 val bottles = r.feedings.filter { !it.breast }
                 Text(
                     t.importPreview(days.size, if (days.isNotEmpty()) "${days.first().format(f)} – ${days.last().format(f)}" else null,
                         bottles.size, bottles.sumOf { it.amountMl }, r.feedings.count { it.breast },
-                        r.diapers.size, r.sleeps.size, r.untimed),
+                        r.diapers.size, r.sleeps.size, r.untimed) + if (r.preps.isNotEmpty()) " + ${r.preps.size} × pha sữa" else "",
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 if (r.skipped.isNotEmpty()) {
@@ -156,7 +156,7 @@ private fun ImportCard(vm: TrackerViewModel) {
                             preview = null; text = ""
                         }
                     },
-                    enabled = r.feedings.isNotEmpty() || r.diapers.isNotEmpty() || r.sleeps.isNotEmpty(),
+                    enabled = r.feedings.isNotEmpty() || r.diapers.isNotEmpty() || r.sleeps.isNotEmpty() || r.preps.isNotEmpty(),
                 ) { Text(t.import) }
             }
             message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }

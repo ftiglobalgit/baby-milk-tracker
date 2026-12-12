@@ -10,6 +10,10 @@ import com.babytracker.milk.data.DiaperType
 import com.babytracker.milk.data.Feeding
 import com.babytracker.milk.data.KeepParser
 import com.babytracker.milk.data.Sleep
+import com.babytracker.milk.data.MilkPrep
+import com.babytracker.milk.data.MilkRules
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import com.babytracker.milk.data.sleepMinutesOn
 import com.babytracker.milk.data.SheetSync
 import com.babytracker.milk.data.SyncSettings
@@ -33,7 +37,9 @@ data class DayState(
     val feedings: List<Feeding> = emptyList(),
     val diapers: List<Diaper> = emptyList(),
     val sleeps: List<Sleep> = emptyList(),
+    val preps: List<MilkPrep> = emptyList(),
 ) {
+    val anyApprox get() = feedings.any { it.approx && !it.breast }
     fun sleepMinutes(zone: ZoneId) = sleepMinutesOn(sleeps, date, zone)
     val totalMl get() = feedings.sumOf { it.amountMl }
     val bottles get() = feedings.count { !it.breast }
@@ -55,6 +61,7 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
     private val feedingDao = db.feedingDao()
     private val diaperDao = db.diaperDao()
     private val sleepDao = db.sleepDao()
+    private val prepDao = db.prepDao()
     private val zone: ZoneId get() = ZoneId.systemDefault()
     val settings = SyncSettings(app)
     private val sheetSync = SheetSync(db, settings)
@@ -72,14 +79,28 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
     )
     fun setLang(l: Lang) { lang.value = l; prefs.edit().putString("lang", l.name).apply() }
 
+    /** Latest prepared bottle and when it must be thrown away. */
+    data class PrepStatus(val prep: MilkPrep, val firstFeed: Long?, val expiresAt: Long)
+
+    val prepStatus: StateFlow<PrepStatus?> = prepDao.latest().flatMapLatest { prep ->
+        if (prep == null) flowOf(null)
+        else feedingDao.between(prep.timestamp, prep.timestamp + MilkRules.UNTOUCHED_MS).let { flow ->
+            flow.map { list ->
+                val first = list.filter { !it.breast && it.timestamp > prep.timestamp }.minOfOrNull { it.timestamp }
+                PrepStatus(prep, first, MilkRules.expiry(prep.timestamp, first))
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     val ongoingSleep: StateFlow<Sleep?> = sleepDao.ongoing()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val day: StateFlow<DayState> = selectedDate.flatMapLatest { date ->
         val from = startOfDay(date, zone)
         val to = startOfDay(date.plusDays(1), zone)
-        combine(feedingDao.between(from, to), diaperDao.between(from, to), sleepDao.overlapping(from, to)) { f, d, s ->
-            DayState(date, f, d, s)
+        combine(feedingDao.between(from, to), diaperDao.between(from, to), sleepDao.overlapping(from, to),
+            prepDao.between(from, to)) { f, d, s, p ->
+            DayState(date, f, d, s, p)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DayState(LocalDate.now()))
 
@@ -132,6 +153,17 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
         else sleepDao.hardDelete(sleep.id)
         syncSoon()
     }
+    fun savePrep(prep: MilkPrep) = viewModelScope.launch {
+        prepDao.upsert(prep.copy(timestamp = prep.timestamp.toMinute(), updatedAt = System.currentTimeMillis(), dirty = true))
+        syncSoon()
+    }
+    fun deletePrep(prep: MilkPrep) = viewModelScope.launch {
+        if (settings.configured) prepDao.update(prep.copy(deleted = true, dirty = true, updatedAt = System.currentTimeMillis()))
+        else prepDao.hardDelete(prep.id)
+        syncSoon()
+    }
+    fun preparedNow() = savePrep(MilkPrep(timestamp = System.currentTimeMillis()))
+
     fun fellAsleepNow() = saveSleep(Sleep(start = System.currentTimeMillis()))
     fun wokeUpNow() { ongoingSleep.value?.let { saveSleep(it.copy(end = System.currentTimeMillis())) } }
 
@@ -186,8 +218,11 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
         feedingDao.insertAll(newF)
         diaperDao.insertAll(newD)
         sleepDao.insertAll(newS)
-        val added = newF.size + newD.size + newS.size
-        onDone(added, result.feedings.size + result.diapers.size + result.sleeps.size - added)
+        val existingP = prepDao.all().filter { !it.deleted }.map { it.timestamp }.toHashSet()
+        val newP = result.preps.filter { existingP.add(it.timestamp) }
+        prepDao.insertAll(newP)
+        val added = newF.size + newD.size + newS.size + newP.size
+        onDone(added, result.feedings.size + result.diapers.size + result.sleeps.size + result.preps.size - added)
         syncSoon()
     }
 }

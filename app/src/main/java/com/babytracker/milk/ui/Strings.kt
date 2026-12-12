@@ -23,7 +23,12 @@ interface Strings {
     val fellAsleep: String; val wokeUp: String; val addSleep: String
     fun sleepingSince(time: String): String
     val log: String; val nothingLogged: String; val addFeeding: String
-    fun mlMilk(ml: Int): String
+    fun mlMilk(ml: Int, approx: Boolean = false): String
+    val approxLabel: String; val overPeriod: String; val until: String
+    val prep: String; val preparedNow: String; val addPrep: String; val logPrep: String; val editPrep: String
+    val prepEntry: String
+    fun prepAt(t: String): String; fun touchedAt(t: String): String
+    fun goodUntil(t: String, left: String): String; fun expiredAt(t: String): String; val noPrep: String; val prepRule: String
     fun breastfeed(side: BreastSide?): String
     fun diaperEntry(t: DiaperType): String
     fun sleepEntry(start: String, end: String?, duration: String?): String
@@ -74,7 +79,16 @@ object En : Strings {
     override fun sleepingSince(time: String) = "Sleeping since $time"
     override val log = "Log"; override val nothingLogged = "Nothing logged yet. Tap \"Add feeding\" to log milk."
     override val addFeeding = "Add feeding"
-    override fun mlMilk(ml: Int) = "$ml ml milk"
+    override fun mlMilk(ml: Int, approx: Boolean) = (if (approx) "about " else "") + "$ml ml milk"
+    override val approxLabel = "About (not exact)"; override val overPeriod = "Over a period"; override val until = "Until"
+    override val prep = "Milk prepared"; override val preparedNow = "Prepared now"; override val addPrep = "+ Add time"
+    override val logPrep = "Log milk prep"; override val editPrep = "Edit milk prep"; override val prepEntry = "Milk prepared"
+    override fun prepAt(t: String) = "Prepared at $t"
+    override fun touchedAt(t: String) = "Baby started drinking at $t"
+    override fun goodUntil(t: String, left: String) = "Good until $t ($left left)"
+    override fun expiredAt(t: String) = "Expired at $t. Throw it away."
+    override val noPrep = "No bottle prepared recently."
+    override val prepRule = "Usable 2h after preparing, or 1h after the baby starts drinking."
     override fun breastfeed(side: BreastSide?) = "Breastfeed" + when (side) {
         BreastSide.LEFT -> " (left)"; BreastSide.RIGHT -> " (right)"; BreastSide.BOTH -> " (left + right)"; null -> ""
     }
@@ -151,7 +165,16 @@ object Vi : Strings {
     override fun sleepingSince(time: String) = "Đang ngủ từ $time"
     override val log = "Nhật ký"; override val nothingLogged = "Chưa có gì. Bấm \"Thêm cữ ăn\" để ghi sữa."
     override val addFeeding = "Thêm cữ ăn"
-    override fun mlMilk(ml: Int) = "$ml ml sữa"
+    override fun mlMilk(ml: Int, approx: Boolean) = (if (approx) "khoảng " else "") + "$ml ml sữa"
+    override val approxLabel = "Khoảng (không chính xác)"; override val overPeriod = "Trong một khoảng thời gian"; override val until = "Đến"
+    override val prep = "Pha sữa"; override val preparedNow = "Vừa pha sữa"; override val addPrep = "+ Thêm giờ pha"
+    override val logPrep = "Ghi giờ pha sữa"; override val editPrep = "Sửa giờ pha sữa"; override val prepEntry = "Pha sữa"
+    override fun prepAt(t: String) = "Pha lúc $t"
+    override fun touchedAt(t: String) = "Bé bắt đầu ăn lúc $t"
+    override fun goodUntil(t: String, left: String) = "Dùng được đến $t (còn $left)"
+    override fun expiredAt(t: String) = "Hết hạn lúc $t. Đổ bỏ."
+    override val noPrep = "Gần đây chưa pha bình nào."
+    override val prepRule = "Dùng được 2 tiếng sau khi pha, hoặc 1 tiếng sau khi bé chạm miệng vào bình."
     override fun breastfeed(side: BreastSide?) = "Ti mẹ" + when (side) {
         BreastSide.LEFT -> " (trái)"; BreastSide.RIGHT -> " (phải)"; BreastSide.BOTH -> " (trái + phải)"; null -> ""
     }

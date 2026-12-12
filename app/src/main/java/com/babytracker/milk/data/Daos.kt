@@ -88,3 +88,30 @@ interface SleepDao {
     @Query("DELETE FROM sleeps WHERE id = :id")
     suspend fun hardDelete(id: Long)
 }
+
+@Dao
+interface PrepDao {
+    @Query("SELECT * FROM preps WHERE deleted = 0 AND timestamp >= :from AND timestamp < :to ORDER BY timestamp DESC")
+    fun between(from: Long, to: Long): Flow<List<MilkPrep>>
+
+    @Query("SELECT * FROM preps WHERE deleted = 0 ORDER BY timestamp DESC LIMIT 1")
+    fun latest(): Flow<MilkPrep?>
+
+    @Query("SELECT * FROM preps")
+    suspend fun all(): List<MilkPrep>
+
+    @Query("SELECT * FROM preps WHERE dirty = 1")
+    suspend fun dirty(): List<MilkPrep>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(prep: MilkPrep)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAll(preps: List<MilkPrep>)
+
+    @Update
+    suspend fun update(prep: MilkPrep)
+
+    @Query("DELETE FROM preps WHERE id = :id")
+    suspend fun hardDelete(id: Long)
+}
