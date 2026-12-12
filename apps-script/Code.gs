@@ -38,10 +38,39 @@ function doGet(e) {
     return json_(withLock_(function () { return { ok: true, rows: readAll_().rows }; }));
   }
   var url = ScriptApp.getService().getUrl() || '';
-  return HtmlService.createHtmlOutput(PAGE_HTML.replace('__EXEC_URL__', url))
+  return HtmlService.createHtmlOutput(pageHtml_().replace('__EXEC_URL__', url))
     .setTitle('Baby Milk Tracker')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+/**
+ * Web page auto-update: the page is fetched from the public GitHub repo (cached 10 minutes),
+ * so a new web version shows up without pasting Code.gs again. Falls back to the copy
+ * embedded below if GitHub can't be reached, or if the new page needs a newer Code.gs.
+ * Set AUTO_UPDATE = false to always use the embedded page.
+ */
+var AUTO_UPDATE = true;
+var API_VERSION = 1; // bump when the page needs new server functions
+var PAGE_URL = 'https://raw.githubusercontent.com/ftiglobalgit/baby-milk-tracker/main/apps-script/page.html';
+
+function pageHtml_() {
+  if (!AUTO_UPDATE) return PAGE_HTML;
+  try {
+    var cache = CacheService.getScriptCache();
+    var html = cache.get('page_v' + API_VERSION);
+    if (!html) {
+      var res = UrlFetchApp.fetch(PAGE_URL, { muteHttpExceptions: true });
+      if (res.getResponseCode() !== 200) return PAGE_HTML;
+      html = res.getContentText('UTF-8');
+      var need = /NEEDS_API\s*=\s*(\d+)/.exec(html);
+      if (html.indexOf('__EXEC_URL__') < 0 || !need || +need[1] > API_VERSION) return PAGE_HTML;
+      try { cache.put('page_v' + API_VERSION, html, 600); } catch (e) { /* too big for cache: fine */ }
+    }
+    return html;
+  } catch (e) {
+    return PAGE_HTML;
+  }
 }
 
 /** Called from the web page with google.script.run. */
@@ -519,6 +548,7 @@ const PAGE_HTML = String.raw`<!DOCTYPE html>
 
 <script>
 var WEB_VERSION = '3.7';
+var NEEDS_API = 1; // must be <= API_VERSION in Code.gs
 var EXEC_URL = '__EXEC_URL__'; // filled in by the script when the page is served
 // Storage can be blocked in some embedded/private browsers: fall back to memory.
 var store = (function(){ var mem={}; try { store.setItem('bmt_t','1'); localStorage.removeItem('bmt_t'); return localStorage; }

@@ -77,3 +77,12 @@ Each month tab (`12_2026`, `11_2026`, ...) has:
 
 If you paste a new version of `Code.gs` (it now includes the web page, so it is one file), use **Deploy > Manage deployments > edit (pencil) > Version: New version > Deploy**,
 so the URL stays the same.
+
+### The web page updates itself
+
+Since web version 3.7 the script loads the web page from this GitHub repo each time it is opened
+(cached for 10 minutes), so new web versions appear without pasting `Code.gs` again. The first time
+you deploy this version Google asks for one more permission ("Connect to an external service"): allow it.
+If GitHub can't be reached, or a new page needs a newer `Code.gs`, the copy built into `Code.gs` is used.
+You only need to paste `Code.gs` again when the Sheet logic itself changes. To turn this off, set
+`AUTO_UPDATE = false` at the top of the page section in `Code.gs`.
