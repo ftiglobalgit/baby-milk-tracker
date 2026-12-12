@@ -15,7 +15,7 @@ No Google Cloud project or sign-in in the app is needed. Every phone that uses t
 
 1. Click **Deploy > New deployment**.
 2. Click the gear next to "Select type" and pick **Web app**.
-3. Set **Execute as: Me** and **Who has access: Anyone**.
+3. Set **Execute as: Me** first, then **Who has access: Anyone**. (With "Execute as: User accessing the web app", the "Anyone" option is hidden and the app fails with HTTP 401.)
 4. Click **Deploy**, then **Authorize access**, pick your Google account.
    Google shows "Google hasn't verified this app": click **Advanced > Go to (project name) (unsafe)** > **Allow**.
    This is your own script, running in your own account.
