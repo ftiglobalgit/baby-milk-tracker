@@ -70,6 +70,9 @@ interface SleepDao {
     @Query("SELECT * FROM sleeps WHERE deleted = 0 AND `end` IS NULL ORDER BY start DESC LIMIT 1")
     fun ongoing(): Flow<Sleep?>
 
+    @Query("SELECT * FROM sleeps WHERE deleted = 0 ORDER BY start DESC LIMIT 1")
+    fun latest(): Flow<Sleep?>
+
     @Query("SELECT * FROM sleeps")
     suspend fun all(): List<Sleep>
 

@@ -93,6 +93,9 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    val lastSleep: StateFlow<Sleep?> = sleepDao.latest()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     val ongoingSleep: StateFlow<Sleep?> = sleepDao.ongoing()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -167,6 +170,8 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
     fun preparedNow() = savePrep(MilkPrep(timestamp = System.currentTimeMillis()))
 
     fun fellAsleepNow() = saveSleep(Sleep(start = System.currentTimeMillis()))
+    /** One-tap mark of when the baby fell asleep: start == end, so it adds no hours. */
+    fun markSleepNow() { val now = System.currentTimeMillis(); saveSleep(Sleep(start = now, end = now)) }
     fun wokeUpNow() { ongoingSleep.value?.let { saveSleep(it.copy(end = System.currentTimeMillis())) } }
 
     // ---- Google Sheet sync ----

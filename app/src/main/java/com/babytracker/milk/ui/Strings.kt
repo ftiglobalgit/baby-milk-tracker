@@ -22,6 +22,7 @@ interface Strings {
     val sleep: String; fun sleepTotal(minutes: Int): String
     val fellAsleep: String; val wokeUp: String; val addSleep: String
     fun sleepingSince(time: String): String
+    val markSleep: String; fun lastSleep(time: String, ago: String): String; val noSleepYet: String
     val log: String; val nothingLogged: String; val addFeeding: String
     fun mlMilk(ml: Int, approx: Boolean = false): String
     val approxLabel: String; val overPeriod: String; val until: String
@@ -79,6 +80,8 @@ object En : Strings {
     override fun sleepTotal(minutes: Int) = "${durationText(minutes)} asleep"
     override val fellAsleep = "Fell asleep now"; override val wokeUp = "Woke up now"; override val addSleep = "+ Add sleep"
     override fun sleepingSince(time: String) = "Sleeping since $time"
+    override val markSleep = "Asleep now"; override fun lastSleep(time: String, ago: String) = "Last sleep: $time ($ago ago)"
+    override val noSleepYet = "No sleep marked yet."
     override val log = "Log"; override val nothingLogged = "Nothing logged yet. Tap \"Add feeding\" to log milk."
     override val addFeeding = "Add feeding"
     override fun mlMilk(ml: Int, approx: Boolean) = (if (approx) "about " else "") + "$ml ml milk"
@@ -96,7 +99,7 @@ object En : Strings {
     }
     override fun diaperEntry(t: DiaperType) = "Diaper: ${diaperType(t)}"
     override fun sleepEntry(start: String, end: String?, duration: String?) =
-        if (end == null) "Sleeping since $start" else "Sleep $start–$end ($duration)"
+        if (end == null) "Sleeping since $start" else if (end == start) "Fell asleep at $start" else "Sleep $start–$end ($duration)"
     override val syncing = "Syncing with Google Sheet..."
     override fun notSynced(err: String) = "Not synced: $err"
     override fun syncedAt(t: String) = "Synced at $t"
@@ -169,6 +172,8 @@ object Vi : Strings {
     override fun sleepTotal(minutes: Int) = "Ngủ ${durationText(minutes)}"
     override val fellAsleep = "Bắt đầu ngủ"; override val wokeUp = "Đã dậy"; override val addSleep = "+ Thêm giấc ngủ"
     override fun sleepingSince(time: String) = "Đang ngủ từ $time"
+    override val markSleep = "Ngủ lúc này"; override fun lastSleep(time: String, ago: String) = "Lần ngủ cuối: $time (cách đây $ago)"
+    override val noSleepYet = "Chưa đánh dấu lần ngủ nào."
     override val log = "Nhật ký"; override val nothingLogged = "Chưa có gì. Bấm \"Thêm cữ ăn\" để ghi sữa."
     override val addFeeding = "Thêm cữ ăn"
     override fun mlMilk(ml: Int, approx: Boolean) = (if (approx) "khoảng " else "") + "$ml ml sữa"
@@ -186,7 +191,7 @@ object Vi : Strings {
     }
     override fun diaperEntry(t: DiaperType) = "Bỉm: ${diaperType(t)}"
     override fun sleepEntry(start: String, end: String?, duration: String?) =
-        if (end == null) "Đang ngủ từ $start" else "Ngủ $start–$end ($duration)"
+        if (end == null) "Đang ngủ từ $start" else if (end == start) "Ngủ lúc $start" else "Ngủ $start–$end ($duration)"
     override val syncing = "Đang đồng bộ với Google Sheet..."
     override fun notSynced(err: String) = "Chưa đồng bộ: $err"
     override fun syncedAt(t: String) = "Đã đồng bộ lúc $t"

@@ -50,6 +50,7 @@ import com.babytracker.milk.data.Diaper
 import com.babytracker.milk.data.DiaperType
 import com.babytracker.milk.data.Feeding
 import com.babytracker.milk.data.Sleep
+import com.babytracker.milk.data.toLocalDate
 import com.babytracker.milk.data.MilkPrep
 import androidx.compose.material.icons.filled.Blender
 import androidx.compose.runtime.LaunchedEffect
@@ -80,6 +81,7 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
     val day by vm.day.collectAsStateWithLifecycle()
     val sync by vm.sync.collectAsStateWithLifecycle()
     val ongoing by vm.ongoingSleep.collectAsStateWithLifecycle()
+    val lastSleep by vm.lastSleep.collectAsStateWithLifecycle()
     val prepStatus by vm.prepStatus.collectAsStateWithLifecycle()
     val isToday = day.date == LocalDate.now()
     val zone = ZoneId.systemDefault()
@@ -170,19 +172,32 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {
                         Text(t.sleep, style = MaterialTheme.typography.labelLarge)
+                        var sleepNow by remember { mutableStateOf(System.currentTimeMillis()) }
+                        LaunchedEffect(Unit) { while (true) { delay(30_000); sleepNow = System.currentTimeMillis() } }
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
                             Icon(Icons.Filled.Bedtime, null, tint = SleepColor)
                             Spacer(Modifier.width(8.dp))
-                            Text(t.sleepTotal(day.sleepMinutes(zone)), style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold)
+                            val last = lastSleep
+                            Text(
+                                if (last == null) t.noSleepYet
+                                else t.lastSleep(
+                                    if (last.start.toLocalDate(zone) == LocalDate.now()) formatTime(last.start)
+                                    else "${formatTime(last.start)} ${last.start.toLocalDate(zone).format(DateTimeFormatter.ofPattern("d/M"))}",
+                                    durationText(((sleepNow - last.start).coerceAtLeast(0) / 60_000).toInt()),
+                                ),
+                                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                            )
                         }
+                        val mins = day.sleepMinutes(zone)
+                        if (mins > 0) Text(t.sleepTotal(mins), style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                         ongoing?.let { Text(t.sleepingSince(formatTime(it.start)), color = SleepColor,
                             style = MaterialTheme.typography.bodyMedium) }
                         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (ongoing != null) {
                                 Button(onClick = vm::wokeUpNow, modifier = Modifier.weight(1f)) { Text(t.wokeUp) }
-                            } else if (isToday) {
-                                Button(onClick = vm::fellAsleepNow, modifier = Modifier.weight(1f)) { Text(t.fellAsleep) }
+                            } else {
+                                Button(onClick = vm::markSleepNow, modifier = Modifier.weight(1f)) { Text(t.markSleep) }
                             }
                             OutlinedButton(onClick = {
                                 val start = defaultTimestamp()

@@ -154,7 +154,7 @@ private fun tenths(v: Int) = if (v % 10 == 0) "${v / 10}" else "%.1f".format(v /
 private fun MonthlyCharts(daily: List<DayStat>) {
     val t = LocalStrings.current
     val months = monthlyAverages(daily)
-    if (months.isEmpty()) {
+    if (months.none { it.mlDays > 0 || it.diaperDays > 0 }) {
         Text(t.noMonthData, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
@@ -189,16 +189,6 @@ private fun MonthlyCharts(daily: List<DayStat>) {
             Spacer(Modifier.height(12.dp))
             BarChart(bars, listOf(PeeColor to { s: DayStat -> s.pee }, PoopColor to { s: DayStat -> s.poop }), null, true,
                 format = ::tenths, xLabel = xLabel)
-        }
-    }
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
-            Text(t.sleepByMonth, style = MaterialTheme.typography.titleMedium)
-            note(t.monthNote(curName, durationText(cur.avgSleep), cur.sleepDays))
-            Spacer(Modifier.height(12.dp))
-            BarChart(bars, listOf(SleepColor to { s: DayStat -> s.sleepMinutes }), null, true,
-                format = { m -> durationText(m) },
-                axisFormat = { m -> if (m % 60 == 0) "${m / 60}h" else "%.1fh".format(m / 60f) }, hours = true, xLabel = xLabel)
         }
     }
 }

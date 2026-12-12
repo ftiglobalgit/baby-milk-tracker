@@ -314,7 +314,7 @@ function rebuildSummaries_(rows) {
       }
       // Sleep gets its own line: "13h-15h30 ngủ" (or "13h ngủ" while still asleep).
       var key = r.time + '#sleep';
-      d.lines[key] = [(r.end ? keepTime_(r.time) + '-' + keepTime_(r.end) : keepTime_(r.time)) + ' ngủ'];
+      d.lines[key] = [(r.end && r.end !== r.time ? keepTime_(r.time) + '-' + keepTime_(r.end) : keepTime_(r.time)) + ' ngủ'];
       d.order.push(key);
       return;
     }
@@ -466,7 +466,7 @@ const PAGE_HTML = String.raw`<!DOCTYPE html>
     </div>
     <div class="card">
       <div class="label" id="sleepLabel"></div>
-      <div style="font-size:24px;font-weight:700;margin:6px 0" id="sleepTotal"></div>
+      <div style="font-size:18px;font-weight:700;margin:6px 0" id="sleepTotal"></div>
       <div id="sleepNow" style="color:var(--sleep)"></div>
       <div class="row" style="margin-top:8px"><button id="sleepBtn" style="background:var(--sleep)"></button><button class="ghost" id="addSleep"></button></div>
     </div>
@@ -485,7 +485,7 @@ const PAGE_HTML = String.raw`<!DOCTYPE html>
     <header><h1 id="progTitle"></h1></header>
     <div class="chips" style="padding:0 12px" id="ranges"></div>
     <div class="card"><div class="label" id="cMilk"></div><div id="sMilk" class="status" style="text-align:left"></div><div id="chMilk"></div></div>
-    <div class="card"><div class="label" id="cSleep"></div><div id="sSleep" class="status" style="text-align:left"></div><div id="chSleep"></div></div>
+    <div class="card" id="sleepCard"><div class="label" id="cSleep"></div><div id="sSleep" class="status" style="text-align:left"></div><div id="chSleep"></div></div>
     <div class="card"><div class="label" id="cDiaper"></div><div id="sDiaper" class="status" style="text-align:left"></div><div id="chDiaper"></div></div>
   </div>
   <div id="viewSettings" class="hidden">
@@ -500,7 +500,7 @@ const PAGE_HTML = String.raw`<!DOCTYPE html>
 <div id="modal" class="modal hidden"><div class="sheet" id="sheet"></div></div>
 
 <script>
-var WEB_VERSION = '3.5';
+var WEB_VERSION = '3.6';
 var EXEC_URL = '__EXEC_URL__'; // filled in by the script when the page is served
 // Storage can be blocked in some embedded/private browsers: fall back to memory.
 var store = (function(){ var mem={}; try { store.setItem('bmt_t','1'); localStorage.removeItem('bmt_t'); return localStorage; }
@@ -509,6 +509,7 @@ var T = {
   en: { day:'Day', progress:'Progress', settings:'Settings', today:'Today', milkToday:'Milk today', milkDay:'Milk this day',
     bottles:function(n){return n+' bottle'+(n==1?'':'s');}, breasts:function(n){return n+' breastfeed'+(n==1?'':'s');},
     sleep:'Sleep', asleep:function(m){return dur(m)+' asleep';}, since:function(t){return 'Sleeping since '+t;},
+    markSleep:'Asleep now', lastSleep:function(t,a){return 'Last sleep: '+t+' ('+a+' ago)';}, noSleep:'No sleep marked yet.',
     fellAsleep:'Fell asleep now', wokeUp:'Woke up now', addSleep:'+ Add sleep', diapers:'Diapers', pee:'Pee', poop:'Poop', both:'Both',
     log:'Log', nothing:'Nothing logged yet.', addFeeding:'+ Add feeding', editFeeding:'Edit feeding', bottle:'Bottle', breast:'Breast',
     left:'Left', right:'Right', pickSide:'Tick left and/or right', ml:'Amount (ml)', date:'Date', time:'Time', save:'Save', cancel:'Cancel', del:'Delete',
@@ -519,7 +520,7 @@ var T = {
     goodUntil:function(t,l){return 'Good until '+t+' ('+l+' left)';}, expired:function(t){return 'Expired at '+t+'. Throw it away.';},
     noPrep:'No bottle prepared recently.', prepRule:'Usable 2h after preparing, or 1h after the baby starts drinking.', bf:function(s){return 'Breastfeed'+(s?' ('+({l:'left',r:'right',b:'left + right'})[s]+')':'');},
     diaperE:function(k){return 'Diaper: '+({pee:'Pee',poop:'Poop',both:'Pee + poop'})[k];},
-    sleepE:function(a,b,d){return b?'Sleep '+a+'–'+b+' ('+d+')':'Sleeping since '+a;},
+    sleepE:function(a,b,d){return b===a?'Fell asleep at '+a:b?'Sleep '+a+'–'+b+' ('+d+')':'Sleeping since '+a;},
     loading:'Loading…', saving:'Saving…', synced:function(t){return 'Synced at '+t;}, failed:function(e){return 'Not saved: '+e;},
     monthly:'Monthly', milkByMonth:'Average milk per day, by month (ml)', diapersByMonth:'Average diapers per day, by month', sleepByMonth:'Average sleep per day, by month',
     monthNote:function(m,v,n){return m+': '+v+' a day ('+n+' logged day'+(n==1?')':'s)');}, peeW:'pee', poopW:'poop', noMonth:'Nothing logged in the last 12 months yet.',
@@ -533,6 +534,7 @@ var T = {
   vi: { day:'Ngày', progress:'Biểu đồ', settings:'Cài đặt', today:'Hôm nay', milkToday:'Sữa hôm nay', milkDay:'Sữa ngày này',
     bottles:function(n){return n+' cữ bình';}, breasts:function(n){return n+' lần ti mẹ';},
     sleep:'Ngủ', asleep:function(m){return 'Ngủ '+dur(m);}, since:function(t){return 'Đang ngủ từ '+t;},
+    markSleep:'Ngủ lúc này', lastSleep:function(t,a){return 'Lần ngủ cuối: '+t+' (cách đây '+a+')';}, noSleep:'Chưa đánh dấu lần ngủ nào.',
     fellAsleep:'Bắt đầu ngủ', wokeUp:'Đã dậy', addSleep:'+ Thêm giấc ngủ', diapers:'Bỉm', pee:'Tè', poop:'Ị', both:'Cả hai',
     log:'Nhật ký', nothing:'Chưa có gì.', addFeeding:'+ Thêm cữ ăn', editFeeding:'Sửa cữ ăn', bottle:'Bình', breast:'Ti mẹ',
     left:'Trái', right:'Phải', pickSide:'Chọn bên trái và/hoặc phải', ml:'Lượng (ml)', date:'Ngày', time:'Giờ', save:'Lưu', cancel:'Hủy', del:'Xóa',
@@ -543,7 +545,7 @@ var T = {
     goodUntil:function(t,l){return 'Dùng được đến '+t+' (còn '+l+')';}, expired:function(t){return 'Hết hạn lúc '+t+'. Đổ bỏ.';},
     noPrep:'Gần đây chưa pha bình nào.', prepRule:'Dùng được 2 tiếng sau khi pha, hoặc 1 tiếng sau khi bé chạm miệng vào bình.', bf:function(s){return 'Ti mẹ'+(s?' ('+({l:'trái',r:'phải',b:'trái + phải'})[s]+')':'');},
     diaperE:function(k){return 'Bỉm: '+({pee:'Tè',poop:'Ị',both:'Tè + ị'})[k];},
-    sleepE:function(a,b,d){return b?'Ngủ '+a+'–'+b+' ('+d+')':'Đang ngủ từ '+a;},
+    sleepE:function(a,b,d){return b===a?'Ngủ lúc '+a:b?'Ngủ '+a+'–'+b+' ('+d+')':'Đang ngủ từ '+a;},
     loading:'Đang tải…', saving:'Đang lưu…', synced:function(t){return 'Đã đồng bộ lúc '+t;}, failed:function(e){return 'Chưa lưu được: '+e;},
     monthly:'Theo tháng', milkByMonth:'Sữa trung bình mỗi ngày theo tháng (ml)', diapersByMonth:'Bỉm trung bình mỗi ngày theo tháng', sleepByMonth:'Giờ ngủ trung bình mỗi ngày theo tháng',
     monthNote:function(m,v,n){return 'Tháng '+m+': '+v+' mỗi ngày ('+n+' ngày có ghi)';}, peeW:'tè', poopW:'ị', noMonth:'Chưa có dữ liệu trong 12 tháng qua.',
@@ -616,6 +618,7 @@ function prepStatus(){
     .map(function(r){return ts(r);}).sort()[0];
   return { prep:p, first:first, expires: first ? Math.min(limit, first+3600e3) : limit };
 }
+function lastSleep(){ var x=S.rows.filter(function(r){return kind(r)==='sleep';}); x.sort(function(a,b){return (b.date+b.time).localeCompare(a.date+a.time);}); return x[0]; }
 function ongoing(){ var x=S.rows.filter(function(r){return kind(r)==='sleep' && !r.end;}); x.sort(function(a,b){return (b.date+b.time).localeCompare(a.date+a.time);}); return x[0]; }
 
 // ---- server ----
@@ -681,9 +684,10 @@ function render(){
   else { pu.textContent=L.expired(fmtTime(ps.expires)); pu.style.color='#d33'; }
   $('prepBtn').textContent=L.prepNow; $('prepBtn').classList.toggle('hidden', !isToday); $('addPrep').textContent=L.addPrep;
   $('milkSub').textContent = L.bottles(st.bottles) + (st.breast? ', '+L.breasts(st.breast):'');
-  $('sleepLabel').textContent=L.sleep; $('sleepTotal').textContent=L.asleep(st.sleep);
-  var og=ongoing(); $('sleepNow').textContent = og ? L.since(og.time) : '';
-  $('sleepBtn').textContent = og?L.wokeUp:L.fellAsleep; $('sleepBtn').classList.toggle('hidden', !og && !isToday);
+  $('sleepLabel').textContent=L.sleep;
+  var ls=lastSleep(); $('sleepTotal').textContent = ls ? L.lastSleep(ls.time+(ls.date===todayISO()?'':' '+(+ls.date.split('-')[2])+'/'+(+ls.date.split('-')[1])), dur(Math.max(0,Math.round((Date.now()-ts(ls))/60000)))) : L.noSleep;
+  var og=ongoing(); $('sleepNow').textContent = (og ? L.since(og.time) : '') + (st.sleep>0 ? (og?' · ':'')+L.asleep(st.sleep) : '');
+  $('sleepBtn').textContent = og?L.wokeUp:L.markSleep; $('sleepBtn').classList.remove('hidden');
   $('addSleep').textContent=L.addSleep;
   $('diaperLabel').textContent=L.diapers; $('peeLabel').textContent=L.pee; $('poopLabel').textContent=L.poop;
   $('peeN').textContent=st.pee; $('poopN').textContent=st.poop;
@@ -726,15 +730,14 @@ function renderMonthly(){
     var c=months[months.length-1], cn=lab(c.d), ds=months.map(function(m){return m.d;});
     $('sMilk').textContent=L.monthNote(cn, c.ml+' ml', c.mlN);
     $('chMilk').innerHTML=chart(ds,[months.map(function(m){return m.ml;})],['var(--p)'],0,function(v){return v;},lab,true);
-    $('sSleep').textContent=L.monthNote(cn, dur(c.sl), c.sN);
-    $('chSleep').innerHTML=chart(ds,[months.map(function(m){return m.sl;})],['var(--sleep)'],0,function(v){return dur(v);},lab,true);
     $('sDiaper').textContent=L.monthNote(cn, ten(c.pee)+' '+L.peeW+', '+ten(c.poop)+' '+L.poopW, c.dN);
     $('chDiaper').innerHTML=chart(ds,[months.map(function(m){return m.pee;}),months.map(function(m){return m.poop;})],['var(--pee)','var(--poop)'],0,ten,lab,true);
   }
-  $('cMilk').textContent=L.milkByMonth; $('cSleep').textContent=L.sleepByMonth; $('cDiaper').textContent=L.diapersByMonth;
+  $('sleepCard').classList.add('hidden'); $('cMilk').textContent=L.milkByMonth; $('cDiaper').textContent=L.diapersByMonth;
 }
 function renderProgress(){
   if (S.range===0) return renderMonthly();
+  $('sleepCard').classList.remove('hidden');
   var L=t(), days=[], d=todayISO();
   for (var i=S.range-1;i>=0;i--) days.push(addDays(d,-i));
   var st=days.map(stats);
@@ -844,7 +847,7 @@ $('addFeed').onclick=function(){ feedDialog(null); };
 $('addSleep').onclick=function(){ sleepDialog(null); };
 $('sleepBtn').onclick=function(){ var og=ongoing();
   if (og) save([row(og.date,og.time,TYPE.sleep,0,nowHM(),og.uid)],[]);
-  else save([row(todayISO(),nowHM(),TYPE.sleep,0,'')],[]); };
+  else { var t0=nowHM(); save([row(todayISO(),t0,TYPE.sleep,0,t0)],[]); } };
 document.querySelectorAll('[data-diaper]').forEach(function(b){ b.onclick=function(){ diaperDialog(null,b.getAttribute('data-diaper')); }; });
 $('log').onclick=function(e){ var el=e.target.closest('.entry'); if(!el) return; var r=S.rows.filter(function(x){return x.uid===el.getAttribute('data-uid');})[0]; if(!r) return;
   var k=kind(r); if (k==='bottle'||k==='breast') feedDialog(r); else if (k==='sleep') sleepDialog(r); else if (k==='prep') prepDialog(r); else diaperDialog(r); };
