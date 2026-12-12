@@ -35,7 +35,8 @@ function doGet(e) {
     if (e.parameter.key !== SECRET) return json_({ ok: false, error: 'wrong key' });
     return json_(withLock_(function () { return { ok: true, rows: readAll_().rows }; }));
   }
-  return HtmlService.createHtmlOutput(PAGE_HTML)
+  var url = ScriptApp.getService().getUrl() || '';
+  return HtmlService.createHtmlOutput(PAGE_HTML.replace('__EXEC_URL__', url))
     .setTitle('Baby Milk Tracker')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
@@ -69,6 +70,7 @@ function doPost(e) {
   var body;
   try { body = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: 'bad json' }); }
   if (body.key !== SECRET) return json_({ ok: false, error: 'wrong key' });
+  if (body.action === 'load') return json_(withLock_(function () { return { ok: true, rows: readAll_().rows }; }));
   return json_(sync_(body.upserts || [], body.deletes || []));
 }
 
@@ -448,7 +450,8 @@ const PAGE_HTML = String.raw`<!DOCTYPE html>
 <div id="modal" class="modal hidden"><div class="sheet" id="sheet"></div></div>
 
 <script>
-var WEB_VERSION = '3.1';
+var WEB_VERSION = '3.2';
+var EXEC_URL = '__EXEC_URL__'; // filled in by the script when the page is served
 // Storage can be blocked in some embedded/private browsers: fall back to memory.
 var store = (function(){ var mem={}; try { store.setItem('bmt_t','1'); localStorage.removeItem('bmt_t'); return localStorage; }
   catch(e) { return { getItem:function(k){return k in mem?mem[k]:null;}, setItem:function(k,v){mem[k]=String(v);}, removeItem:function(k){delete mem[k];} }; } })();
@@ -535,8 +538,21 @@ function stats(d){
 function ongoing(){ var x=S.rows.filter(function(r){return kind(r)==='sleep' && !r.end;}); x.sort(function(a,b){return (b.date+b.time).localeCompare(a.date+a.time);}); return x[0]; }
 
 // ---- server ----
+/**
+ * Talks to the Sheet with a plain HTTPS request to the web app URL (same as the Android app).
+ * google.script.run is only a fallback: Safari on iPhone often blocks it ("NetworkError ... HTTP 0").
+ */
 function call(fn, args, done){
-  if (!(window.google && google.script && google.script.run)) { done({ok:false,error:'offline'}); return; }
+  var body = fn === 'api_load' ? { key: args[0], action: 'load' } : { key: args[0], upserts: args[1], deletes: args[2] };
+  if (window.fetch && /^https:/.test(EXEC_URL)) {
+    fetch(EXEC_URL, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
+      .then(function(r){ if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(done)
+      .catch(function(e){ viaScriptRun(fn, args, done, e); });
+  } else viaScriptRun(fn, args, done);
+}
+function viaScriptRun(fn, args, done, firstErr){
+  if (!(window.google && google.script && google.script.run)) { done({ok:false,error:String(firstErr && firstErr.message || 'offline')}); return; }
   var r = google.script.run.withSuccessHandler(done).withFailureHandler(function(e){ done({ok:false, error:String(e && e.message || e)}); });
   r[fn].apply(r, args);
 }
