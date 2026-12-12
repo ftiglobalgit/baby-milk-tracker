@@ -17,14 +17,27 @@ android {
         versionName = "2.0"
     }
 
+    signingConfigs {
+        // Shared key kept in the (private) repo so every build can update the installed app
+        // without uninstalling it (and losing data on the phone).
+        create("shared") {
+            storeFile = rootProject.file("keystore/app.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("shared")
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            // Signed with the debug key so the release APK installs directly.
-            // Replace with your own signing config before publishing to Play.
-            signingConfig = signingConfigs.getByName("debug")
+            // Use a private key of your own before publishing to Google Play.
+            signingConfig = signingConfigs.getByName("shared")
         }
     }
     compileOptions {

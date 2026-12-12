@@ -38,7 +38,7 @@ echo "sdk.dir=$HOME/Android/Sdk" > local.properties
 ./gradlew installDebug        # install on a connected phone with USB debugging on
 ```
 
-The release build is signed with the local debug key so it installs directly. To publish on Google Play, add your own signing config in `app/build.gradle.kts`.
+Builds are signed with the key in `keystore/` so a new APK installs over the old one without losing data. To publish on Google Play, add your own signing config in `app/build.gradle.kts`.
 
 ## Project layout
 
