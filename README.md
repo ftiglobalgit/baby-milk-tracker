@@ -1,4 +1,4 @@
-# Baby Milk Tracker
+# BoSip
 
 A simple, offline Android app for parents to track how much milk a baby drinks each day, plus a diaper counter.
 
@@ -57,4 +57,4 @@ apps-script/Code.gs   script to paste into the Google Sheet (see docs/google-she
 
 The app's **Settings > About > Check for updates** reads [`dist/version.json`](dist/version.json) on `main`.
 To publish: bump `versionCode` and `versionName` in `app/build.gradle.kts`, run `./gradlew assembleRelease`,
-copy `app/build/outputs/apk/release/app-release.apk` to `dist/BabyMilkTracker.apk`, update `dist/version.json`, and push.
+copy `app/build/outputs/apk/release/app-release.apk` to `dist/BoSip.apk`, update `dist/version.json`, and push.

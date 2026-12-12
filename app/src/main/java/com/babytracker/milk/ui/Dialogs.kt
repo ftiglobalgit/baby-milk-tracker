@@ -100,7 +100,7 @@ fun FeedingDialog(
                         Text(t.approxLabel)
                     }
                 }
-                TimeField(t.time, timestamp) { timestamp = it }
+                TimeField(if (!breast && hasEnd) t.time else t.feedTime, timestamp) { timestamp = it }
                 if (!breast) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = hasEnd, onCheckedChange = { hasEnd = it })

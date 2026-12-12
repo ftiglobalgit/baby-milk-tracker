@@ -69,15 +69,17 @@ data class MilkPrep(
     val updatedAt: Long = System.currentTimeMillis(),
     val dirty: Boolean = true,
     val deleted: Boolean = false,
+    /** When the parent ticked "baby has touched the bottle" (null = not touched). */
+    val touchedAt: Long? = null,
 )
 
 object MilkRules {
     const val UNTOUCHED_MS = 2 * 60 * 60_000L
     const val AFTER_TOUCH_MS = 60 * 60_000L
 
-    /** Time the prepared milk must be thrown away: 2h after prep, or 1h after the first bottle feeding after it. */
-    fun expiry(prep: Long, firstFeedAfter: Long?): Long {
+    /** Time the prepared milk must be thrown away: 2h after prep; once the baby touched the bottle, 1h after that (never later than 2h after prep). */
+    fun expiry(prep: Long, touchedAt: Long?): Long {
         val untouched = prep + UNTOUCHED_MS
-        return if (firstFeedAfter != null && firstFeedAfter > prep && firstFeedAfter < untouched) minOf(untouched, firstFeedAfter + AFTER_TOUCH_MS) else untouched
+        return if (touchedAt != null) minOf(untouched, maxOf(touchedAt, prep) + AFTER_TOUCH_MS) else untouched
     }
 }

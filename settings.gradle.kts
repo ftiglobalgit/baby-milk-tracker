@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "BabyMilkTracker"
+rootProject.name = "BoSip"
 include(":app")

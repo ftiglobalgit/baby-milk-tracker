@@ -172,7 +172,7 @@ private fun AboutCard() {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(t.about, style = MaterialTheme.typography.titleMedium)
-            Text("Baby Milk Tracker", style = MaterialTheme.typography.bodyLarge)
+            Text("BoSip", style = MaterialTheme.typography.bodyLarge)
             Text(t.version(info.versionName ?: "?", PackageInfoCompat.getLongVersionCode(info)),
                 style = MaterialTheme.typography.bodyMedium)
             Text(t.aboutText, style = MaterialTheme.typography.bodySmall,

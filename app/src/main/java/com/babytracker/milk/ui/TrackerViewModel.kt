@@ -81,16 +81,11 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
     fun setLang(l: Lang) { lang.value = l; prefs.edit().putString("lang", l.name).apply() }
 
     /** Latest prepared bottle and when it must be thrown away. */
-    data class PrepStatus(val prep: MilkPrep, val firstFeed: Long?, val expiresAt: Long)
+    data class PrepStatus(val prep: MilkPrep, val expiresAt: Long)
 
-    val prepStatus: StateFlow<PrepStatus?> = prepDao.latest().flatMapLatest { prep ->
-        if (prep == null) flowOf(null)
-        else feedingDao.between(prep.timestamp, prep.timestamp + MilkRules.UNTOUCHED_MS).let { flow ->
-            flow.map { list ->
-                val first = list.filter { !it.breast && it.timestamp > prep.timestamp }.minOfOrNull { it.timestamp }
-                PrepStatus(prep, first, MilkRules.expiry(prep.timestamp, first))
-            }
-        }
+    // Only the "touched the bottle" tick counts: logged feeding times are estimates.
+    val prepStatus: StateFlow<PrepStatus?> = prepDao.latest().map { prep ->
+        prep?.let { PrepStatus(it, MilkRules.expiry(it.timestamp, it.touchedAt)) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val lastSleep: StateFlow<Sleep?> = sleepDao.latest()
@@ -168,6 +163,8 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
         syncSoon()
     }
     fun preparedNow() = savePrep(MilkPrep(timestamp = System.currentTimeMillis()))
+    fun setTouched(prep: MilkPrep, touched: Boolean) =
+        savePrep(prep.copy(touchedAt = if (touched) System.currentTimeMillis() else null))
 
     fun fellAsleepNow() = saveSleep(Sleep(start = System.currentTimeMillis()))
     /** One-tap mark of when the baby fell asleep: start == end, so it adds no hours. */
@@ -206,6 +203,7 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun saveSyncSettings(url: String, key: String) {
         settings.url = url
+        settings.rev = ""
         settings.key = key
         sync.value = sync.value.copy(configured = settings.configured, error = null)
         syncNow()
@@ -213,6 +211,7 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun disconnectSync() {
         settings.url = ""
+        settings.rev = ""
         settings.key = ""
         sync.value = SyncState(false, lastSync = settings.lastSync)
     }

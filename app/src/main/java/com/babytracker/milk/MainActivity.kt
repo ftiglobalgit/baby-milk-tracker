@@ -24,7 +24,7 @@ class MainActivity : ComponentActivity() {
         handleShare(intent)
     }
 
-    /** A note sent from Google Keep (Send > Baby Milk Tracker) opens the import screen. */
+    /** A note sent from Google Keep (Send > BoSip) opens the import screen. */
     private fun handleShare(intent: Intent?) {
         if (intent?.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
             val title = intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty()

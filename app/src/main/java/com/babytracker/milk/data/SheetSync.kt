@@ -93,7 +93,9 @@ object SheetMapper {
 
     fun row(p: MilkPrep, zone: ZoneId): SheetRow {
         val dt = dateTime(p.timestamp, zone)
-        return SheetRow(p.uid, dt.toLocalDate().toString(), dt.format(hhmm), PREP, 0, p.updatedAt)
+        // End column = when the baby touched the bottle.
+        return SheetRow(p.uid, dt.toLocalDate().toString(), dt.format(hhmm), PREP, 0, p.updatedAt,
+            p.touchedAt?.let { dateTime(it, zone).format(hhmm) } ?: "")
     }
 
     sealed interface Parsed
@@ -109,7 +111,11 @@ object SheetMapper {
         val ts = date.atTime(time).atZone(zone).toInstant().toEpochMilli()
         val s = KeepParser.simplify(r.type)
         if (Regex("""\bpha\b""").containsMatchIn(s)) {
-            return AsPrep(MilkPrep(timestamp = ts, uid = r.uid, updatedAt = r.updated, dirty = false))
+            val touched = parseTime(r.end)?.let {
+                val d = if (it < time) date.plusDays(1) else date
+                d.atTime(it).atZone(zone).toInstant().toEpochMilli()
+            }
+            return AsPrep(MilkPrep(timestamp = ts, uid = r.uid, updatedAt = r.updated, dirty = false, touchedAt = touched))
         }
         if (Regex("""\bngu\b|\bsleep\b""").containsMatchIn(s)) {
             val end = parseTime(r.end)?.let {
@@ -150,6 +156,10 @@ class SyncSettings(context: Context) {
     var key: String
         get() = prefs.getString("key", "") ?: ""
         set(v) = prefs.edit().putString("key", v.trim()).apply()
+    /** Sheet revision seen at the last sync; lets the script answer "unchanged" quickly. */
+    var rev: String
+        get() = prefs.getString("rev", "") ?: ""
+        set(v) = prefs.edit().putString("rev", v).apply()
     var lastSync: Long
         get() = prefs.getLong("lastSync", 0)
         set(v) = prefs.edit().putLong("lastSync", v).apply()
@@ -177,12 +187,17 @@ class SheetSync(private val db: AppDatabase, private val settings: SyncSettings)
         dirtyS.forEach { if (it.deleted) deletes.put(it.uid) else upserts.put(SheetMapper.row(it, zone).toJson()) }
         dirtyP.forEach { if (it.deleted) deletes.put(it.uid) else upserts.put(SheetMapper.row(it, zone).toJson()) }
         val body = JSONObject().put("key", settings.key).put("upserts", upserts).put("deletes", deletes)
+            .put("rev", settings.rev)
 
         val response = post(settings.url, body.toString())
         val json = runCatching { JSONObject(response) }.getOrElse {
             throw SyncException("Unexpected reply. Check the URL and that the script is deployed with access \"Anyone\".")
         }
         if (!json.optBoolean("ok")) throw SyncException("Sheet said: " + json.optString("error", "error"))
+        if (json.optBoolean("unchanged") && upserts.length() == 0 && deletes.length() == 0) {
+            settings.lastSync = System.currentTimeMillis()
+            return@withContext -1
+        }
         val rows = json.getJSONArray("rows").let { a -> (0 until a.length()).map { SheetRow.fromJson(a.getJSONObject(it)) } }
 
         db.withTransaction {
@@ -231,6 +246,7 @@ class SheetSync(private val db: AppDatabase, private val settings: SyncSettings)
             localP.values.filter { it.uid !in serverUids && !keepP(it) && (it.uid in sentP || !it.dirty) }
                 .forEach { pDao.hardDelete(it.id) }
         }
+        settings.rev = json.optString("rev", "")
         settings.lastSync = System.currentTimeMillis()
         rows.size
     }

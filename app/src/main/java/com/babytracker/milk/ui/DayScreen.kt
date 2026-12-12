@@ -10,6 +10,9 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -190,9 +193,16 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
                             drawStopIndicator = {},
                             gapSize = 0.dp,
                         )
-                        ps.firstFeed?.let {
-                            Text(t.touchedAt(formatTime(it)), style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+                        // Tick once the baby has had the bottle in their mouth: 1h left from then.
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(12.dp))
+                                .clickable { vm.setTouched(ps.prep, ps.prep.touchedAt == null) },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(checked = ps.prep.touchedAt != null, onCheckedChange = { vm.setTouched(ps.prep, it) },
+                                colors = CheckboxDefaults.colors(checkedColor = PrepColor))
+                            Text(ps.prep.touchedAt?.let { t.touchedAt(formatTime(it)) } ?: t.touchedBox,
+                                style = MaterialTheme.typography.bodyMedium)
                         }
                     } else {
                         Text(t.prepRule, style = MaterialTheme.typography.bodySmall,
@@ -203,29 +213,33 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
             item {
                 var sleepNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
                 LaunchedEffect(Unit) { while (true) { delay(30_000); sleepNow = System.currentTimeMillis() } }
-                TileCard(Icons.Filled.Bedtime, SleepColor, t.sleep) {
+                // Toggle: asleep (an unfinished sleep exists) or awake (since the last sleep ended).
+                val asleep = ongoing
+                val last = lastSleep
+                val since = asleep?.start ?: last?.let { it.end ?: it.start }
+                TileCard(
+                    if (asleep != null) Icons.Filled.Bedtime else Icons.Filled.ChildCare,
+                    if (asleep != null) SleepColor else AwakeColor,
+                    if (asleep != null || last == null) t.sleep else t.awake,
+                ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            val last = lastSleep
-                            if (last == null) {
+                            if (since == null) {
                                 Text(t.noSleepYet, style = MaterialTheme.typography.bodyLarge,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             } else {
-                                val sameDay = last.start.toLocalDate(zone) == LocalDate.now()
-                                Text(formatTime(last.start) + if (sameDay) "" else " · " +
-                                    last.start.toLocalDate(zone).format(DateTimeFormatter.ofPattern("d/M")),
+                                val sinceDay = since.toLocalDate(zone)
+                                Text(formatTime(since) + if (sinceDay == LocalDate.now()) "" else " · " +
+                                    sinceDay.format(DateTimeFormatter.ofPattern("d/M")),
                                     style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-                                val sub = mutableListOf(
-                                    if (ongoing != null) t.sleepingSince(formatTime(ongoing!!.start))
-                                    else t.ago(durationText(((sleepNow - last.start).coerceAtLeast(0) / 60_000).toInt())))
-                                val mins = day.sleepMinutes(zone)
-                                if (mins > 0) sub += t.sleepTotal(mins)
-                                Text(sub.joinToString(" · "), style = MaterialTheme.typography.bodyMedium,
+                                val ago = durationText(((sleepNow - since).coerceAtLeast(0) / 60_000).toInt())
+                                Text(if (asleep != null) t.asleepAgo(ago) else t.awakeAgo(ago),
+                                    style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                        if (ongoing != null) ActionButton(Icons.Outlined.WbSunny, t.wokeUp, SleepColor, vm::wokeUpNow)
-                        else ActionButton(Icons.Filled.Add, t.markSleep, SleepColor, vm::markSleepNow)
+                        if (asleep != null) ActionButton(Icons.Outlined.WbSunny, t.wakeBtn, AwakeColor, vm::wokeUpNow)
+                        else ActionButton(Icons.Filled.Bedtime, t.sleepBtn, SleepColor, vm::fellAsleepNow)
                     }
                 }
             }
@@ -339,6 +353,7 @@ fun defaultTimeFor(date: LocalDate): Long {
 }
 
 val PrepColor = Color(0xFF26A69A)
+val AwakeColor = Color(0xFFF2B630)
 
 /** Card with a round tinted icon badge and a title, used for prep, sleep and diapers. */
 @Composable

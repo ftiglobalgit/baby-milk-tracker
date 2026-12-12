@@ -37,7 +37,7 @@ as the Android app. It needs internet. Nothing to install, no App Store, nothing
 
 ## 5. Import the old Keep notes
 
-For each Keep note (one per month): open it in Keep, tap **⋮ > Send > Baby Milk Tracker**, check the preview, tap **Import**.
+For each Keep note (one per month): open it in Keep, tap **⋮ > Send > BoSip**, check the preview, tap **Import**.
 (Or copy the note text and paste it into **Settings > Import from Google Keep**.)
 The entries go to the Sheet, into one tab per month named `month_year`, for example `12_2026`.
 Importing the same note again does not create duplicates.
@@ -88,3 +88,12 @@ Settings > About in the web page also shows where the page came from.
 If GitHub can't be reached, or a new page needs a newer `Code.gs`, the copy built into `Code.gs` is used.
 You only need to paste `Code.gs` again when the Sheet logic itself changes. To turn this off, set
 `AUTO_UPDATE = false` at the top of the page section in `Code.gs`.
+
+### Notes on the data (since 4.0)
+
+- A feeding's time is when the baby **finished** eating (parents log it afterwards, roughly).
+- `pha sữa` rows: Time = when the bottle was made, End = when the baby first touched the bottle
+  (ticked in the app). Usable 2h after making, or 1h after the tick, whichever is sooner.
+- Sync quick check: the script keeps a revision number (Script properties, `rev`) that changes on every
+  change from the apps and on hand edits in the Sheet (`onEdit`). A phone with nothing to upload that
+  already has the latest revision gets "unchanged" without the whole Sheet being read.

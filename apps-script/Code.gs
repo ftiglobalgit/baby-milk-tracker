@@ -1,5 +1,5 @@
 /**
- * Baby Milk Tracker: Google Sheet sync script.
+ * BoSip: Google Sheet sync script.
  *
  * Setup (once):
  *   1. Create a Google Sheet. Open Extensions > Apps Script, delete everything, paste this file.
@@ -38,10 +38,12 @@ function doGet(e) {
     return json_(withLock_(function () { return { ok: true, rows: readAll_().rows }; }));
   }
   var url = ScriptApp.getService().getUrl() || '';
-  return HtmlService.createHtmlOutput(pageHtml_().replace('__EXEC_URL__', url).replace('__PAGE_SRC__', pageSrc_))
-    .setTitle('Baby Milk Tracker')
+  var out = HtmlService.createHtmlOutput(pageHtml_().replace('__EXEC_URL__', url).replace('__PAGE_SRC__', pageSrc_))
+    .setTitle('BoSip')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+  try { out.setFaviconUrl('https://raw.githubusercontent.com/ftiglobalgit/baby-milk-tracker/main/docs/bosip-icon.png'); } catch (e) {}
+  return out;
 }
 
 /**
@@ -94,22 +96,49 @@ function checkUpdate() {
 }
 
 /** Called from the web page with google.script.run. */
-function api_load(key) {
+function api_load(key, rev) {
   if (key !== SECRET) return { ok: false, error: 'wrong key' };
-  return withLock_(function () { return { ok: true, rows: readAll_().rows }; });
+  return sync_([], [], rev);
 }
 
-function api_save(key, upserts, deletes) {
+function api_save(key, upserts, deletes, rev) {
   if (key !== SECRET) return { ok: false, error: 'wrong key' };
-  return sync_(upserts || [], deletes || []);
+  return sync_(upserts || [], deletes || [], rev);
 }
 
-function sync_(upserts, deletes) {
+/**
+ * Quick check: the script keeps a revision number that changes whenever the data changes
+ * (a sync with changes, or a hand edit in the Sheet via onEdit). A phone that sends the
+ * revision it last saw and has nothing to upload gets { unchanged: true } without reading
+ * the whole Sheet.
+ */
+function rev_() {
+  var props = PropertiesService.getScriptProperties();
+  var r = props.getProperty('rev');
+  if (!r) { r = String(Date.now()); props.setProperty('rev', r); }
+  return r;
+}
+function bumpRev_() {
+  var r = Date.now() + '.' + Math.floor(Math.random() * 1e6);
+  PropertiesService.getScriptProperties().setProperty('rev', r);
+  return r;
+}
+/** Simple trigger: a hand edit on a month tab means the phones must download again. */
+function onEdit(e) {
+  try { if (e && e.range && monthKey_(e.range.getSheet().getName()) !== null) bumpRev_(); } catch (err) {}
+}
+
+function sync_(upserts, deletes, rev) {
   return withLock_(function () {
-    applyChanges_(upserts, deletes);
-    var all = readAll_();
-    rebuildSummaries_(all.rows);
-    return { ok: true, rows: all.rows };
+    var changed = upserts.length > 0 || deletes.length > 0;
+    if (!changed && rev && rev === rev_()) return { ok: true, unchanged: true, rev: rev };
+    if (changed) {
+      var touched = applyChanges_(upserts, deletes);
+      var all = readAll_();
+      rebuildSummaries_(all.rows, touched);
+      return { ok: true, rows: all.rows, rev: bumpRev_() };
+    }
+    return { ok: true, rows: readAll_().rows, rev: rev_() };
   });
 }
 
@@ -121,8 +150,8 @@ function doPost(e) {
   var body;
   try { body = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: 'bad json' }); }
   if (body.key !== SECRET) return json_({ ok: false, error: 'wrong key' });
-  if (body.action === 'load') return json_(withLock_(function () { return { ok: true, rows: readAll_().rows }; }));
-  return json_(sync_(body.upserts || [], body.deletes || []));
+  if (body.action === 'load') return json_(sync_([], [], body.rev));
+  return json_(sync_(body.upserts || [], body.deletes || [], body.rev));
 }
 
 function withLock_(fn) {
@@ -256,11 +285,15 @@ function applyChanges_(upserts, deletes) {
   var where = readAll_().where;
   var toDelete = []; // {sheet, row}
   var appends = {};  // tab name -> rows
+  var touched = {};  // month tabs whose summary must be rebuilt
+  function touch(iso) { touched[tabName_(iso)] = true; touched[tabName_(nextDay_(iso))] = true; } // + next day: sleep past midnight
 
   upserts.forEach(function (u) {
     var row = [toSheetDate_(u.date), u.time, u.type, isBottle_(u.type) ? u.ml : '', u.uid, u.updated || Date.now(), u.end || ''];
     var at = where[u.uid];
     var target = tabName_(u.date);
+    touch(u.date);
+    if (at) touched[at.sheet.getName()] = true;
     if (at && at.sheet.getName() === target) {
       at.sheet.getRange(at.row, 1, 1, NCOL).setValues([row]);
       at.sheet.getRange(at.row, COL.ml + 1).setNumberFormat(mlFormat_(u));
@@ -270,7 +303,9 @@ function applyChanges_(upserts, deletes) {
       a.rows.push(row); a.formats.push([mlFormat_(u)]);
     }
   });
-  deletes.forEach(function (uid) { if (where[uid]) toDelete.push(where[uid]); });
+  deletes.forEach(function (uid) { if (where[uid]) { toDelete.push(where[uid]); touched[where[uid].sheet.getName()] = true; } });
+  // A deleted sleep can reach into the first day of the next month.
+  Object.keys(touched).forEach(function (name) { var m = name.match(MONTH_TAB); if (m) touch(m[2] + '-' + ('0' + m[1]).slice(-2) + '-28'); });
 
   // Remove deleted rows bottom-up within each tab (only columns A-F, the summary is rebuilt).
   var bySheet = {};
@@ -300,11 +335,13 @@ function applyChanges_(upserts, deletes) {
     sh.getRange(start, COL.ml + 1, rows.length, 1).setNumberFormats(appends[name].formats);
   });
 
-  // Keep each tab's entries in time order.
+  // Keep each changed tab's entries in time order.
   monthTabs_().forEach(function (sh) {
+    if (!touched[sh.getName()]) return;
     var n = dataRowCount_(sh);
     if (n > 1) sh.getRange(2, 1, n, NCOL).sort([{ column: 1, ascending: true }, { column: 2, ascending: true }]);
   });
+  return touched;
 }
 
 /** "2h40", "14h", "0h25" like the Keep notes. */
@@ -344,7 +381,8 @@ function breastLabel_(type) {
   return 'ti mẹ' + (l && r ? ' trái + phải' : l ? ' trái' : r ? ' phải' : '');
 }
 
-function rebuildSummaries_(rows) {
+/** Rebuilds the summary of the tabs named in onlyTabs (all month tabs when it is not given). */
+function rebuildSummaries_(rows, onlyTabs) {
   var byTab = {};
   function dayOf(date) {
     var tab = byTab[tabName_(date)] = byTab[tabName_(date)] || {};
@@ -390,6 +428,7 @@ function rebuildSummaries_(rows) {
 
   var rank = function (p) { return p === 'pha sữa' ? -1 : /ml$/.test(p) ? 0 : /^ti mẹ/.test(p) ? 1 : 2; };
   monthTabs_().forEach(function (sh) {
+    if (onlyTabs && !onlyTabs[sh.getName()]) return;
     var days = byTab[sh.getName()] || {};
     var out = [SUMMARY_HEADERS];
     var totalFormats = [];
@@ -444,8 +483,9 @@ const PAGE_HTML = String.raw`<!DOCTYPE html>
 <html>
 <head>
 <meta charset="utf-8">
+<title>BoSip</title>
 <style>
-  :root { --p:#3A6FC4; --pee:#E0A800; --poop:#8D6E63; --sleep:#7E57C2; --breast:#D9694E; --prep:#26A69A; --bg:#f6f7fb; --card:#fff; --fg:#1b1c1f; --mute:#666; --line:#e3e5ea; }
+  :root { --p:#3A6FC4; --pee:#E0A800; --poop:#8D6E63; --sleep:#7E57C2; --breast:#D9694E; --prep:#26A69A; --awake:#F2B630; --bg:#f6f7fb; --card:#fff; --fg:#1b1c1f; --mute:#666; --line:#e3e5ea; }
   @media (prefers-color-scheme: dark) { :root { --p:#9EC2FF; --bg:#121316; --card:#1d1f24; --fg:#e8e9ec; --mute:#a0a3aa; --line:#30333a; } }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   body { margin:0; font:16px -apple-system, system-ui, sans-serif; background:var(--bg); color:var(--fg); padding-bottom:80px; }
@@ -498,6 +538,8 @@ const PAGE_HTML = String.raw`<!DOCTYPE html>
   .sub { color:var(--mute); font-size:14px; }
   .small { font-size:12px; margin-top:6px; }
   .small:empty { display:none; }
+  .tick { display:flex; align-items:center; gap:8px; margin-top:10px; font-size:14px; }
+  .tick input { accent-color:var(--prep); }
   .pill { display:inline-flex; align-items:center; gap:6px; border-radius:999px; padding:11px 16px; font-weight:600; white-space:nowrap; }
   .bar { height:6px; border-radius:3px; background:var(--line); margin-top:12px; overflow:hidden; }
   .bar i { display:block; height:100%; border-radius:3px; }
@@ -509,7 +551,7 @@ const PAGE_HTML = String.raw`<!DOCTYPE html>
 </head>
 <body>
 <div id="login" class="card hidden">
-  <h2 id="lTitle">Baby Milk Tracker</h2>
+  <h2 id="lTitle">BoSip</h2>
   <div class="field"><label id="lPass">Password</label><input id="pass" type="password" autocomplete="current-password"></div>
   <button id="lBtn" style="width:100%">OK</button>
   <div id="lErr" class="status err"></div>
@@ -532,13 +574,13 @@ const PAGE_HTML = String.raw`<!DOCTYPE html>
       <div class="tile-b"><div class="info"><div class="bigt" id="prepAt"></div><div class="sub" id="prepUntil"></div></div>
         <button class="pill" id="prepBtn" style="background:rgba(38,166,154,.18);color:var(--prep)"></button></div>
       <div class="bar" id="prepBar"><i></i></div>
-      <div class="sub small" id="prepTouched"></div>
+      <label class="tick" id="prepTickBox"><input type="checkbox" id="prepTick"> <span id="prepTouched"></span></label>
       <div class="sub small" id="prepRule"></div>
     </div>
     <div class="card tile">
-      <div class="tile-h"><span class="badge" style="background:rgba(126,87,194,.18);color:var(--sleep)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12.34 2.02C6.59 1.82 2 6.42 2 12c0 5.52 4.48 10 10 10 3.71 0 6.93-2.02 8.66-5.02-7.51-.25-12.09-8.43-8.32-14.96z"/></svg></span><span class="t" id="sleepLabel"></span></div>
+      <div class="tile-h"><span class="badge" id="sleepBadge"></span><span class="t" id="sleepLabel"></span></div>
       <div class="tile-b"><div class="info"><div class="bigt" id="sleepTotal"></div><div class="sub" id="sleepNow"></div></div>
-        <button class="pill" id="sleepBtn" style="background:rgba(126,87,194,.18);color:var(--sleep)"></button></div>
+        <button class="pill" id="sleepBtn"></button></div>
     </div>
     <div class="card tile">
       <div class="tile-h"><span class="badge" style="background:rgba(141,110,99,.18);color:var(--poop)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M14 8v2h-3L8.31 8.82 7 12.75V22H3V12l1.58-4.63A2.003 2.003 0 0 1 7.3 6.18l4.15 1.83L14 8zM8 1c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm1 18h12v-2H9v2zm10.5-3c.83 0 1.5-.67 1.5-1.5s-.67-1.5-1.5-1.5-1.5.67-1.5 1.5.67 1.5 1.5 1.5zM13 12c0-.55-.45-1-1-1H9v2h2v1c0 1.1.9 2 2 2h2c1.1 0 2-.9 2-2v-3h-2v2h-2v-1z"/></svg></span><span class="t" id="diaperLabel"></span><button class="link" data-diaper="both"></button></div>
@@ -569,7 +611,7 @@ const PAGE_HTML = String.raw`<!DOCTYPE html>
 <div id="modal" class="modal hidden"><div class="sheet" id="sheet"></div></div>
 
 <script>
-var WEB_VERSION = '3.7.3';
+var WEB_VERSION = '4.0';
 var PAGE_SRC = '__PAGE_SRC__'; // where the server got this page: GitHub or built-in (reason)
 var NEEDS_API = 1; // must be <= API_VERSION in Code.gs
 var EXEC_URL = '__EXEC_URL__'; // filled in by the script when the page is served
@@ -580,14 +622,14 @@ var T = {
   en: { day:'Day', progress:'Progress', settings:'Settings', today:'Today', milkToday:'Milk today', milkDay:'Milk this day',
     bottles:function(n){return n+' bottle'+(n==1?'':'s');}, breasts:function(n){return n+' breastfeed'+(n==1?'':'s');},
     sleep:'Sleep', asleep:function(m){return dur(m)+' asleep';}, since:function(t){return 'Sleeping since '+t;},
-    ago:function(d){return d+' ago';}, markSleep:'Asleep now', lastSleep:function(t,a){return 'Last sleep: '+t+' ('+a+' ago)';}, noSleep:'No sleep marked yet.',
+    ago:function(d){return d+' ago';}, markSleep:'Asleep now', lastSleep:function(t,a){return 'Last sleep: '+t+' ('+a+' ago)';}, noSleep:'No sleep logged yet.',
     fellAsleep:'Fell asleep now', wokeUp:'Woke up now', addSleep:'+ Add sleep', diapers:'Diapers', pee:'Pee', poop:'Poop', both:'Both',
     log:'Log', nothing:'Nothing logged yet.', addFeeding:'+ Add feeding', editFeeding:'Edit feeding', bottle:'Bottle', breast:'Breast',
     left:'Left', right:'Right', pickSide:'Tick left and/or right', ml:'Amount (ml)', date:'Date', time:'Time', save:'Save', cancel:'Cancel', del:'Delete',
     logDiaper:'Log diaper', editDiaper:'Edit diaper', logSleep:'Log sleep', editSleep:'Edit sleep', start:'Fell asleep', end:'Woke up', still:'Still asleep',
     mlMilk:function(n,a){return (a?'about ':'')+n+' ml milk';}, approx:'About (not exact)', period:'Over a period', until:'Until',
     prep:'Milk prepared', prepNow:'Just made', addPrep:'+ Add time', logPrep:'Log milk prep', editPrep:'Edit milk prep', prepE:'Milk prepared',
-    prepAt:function(t){return 'Prepared at '+t;}, touched:function(t){return 'Baby started drinking at '+t;},
+    prepAt:function(t){return 'Prepared at '+t;}, touched:function(t){return 'Baby has touched the bottle ('+t+')';}, touchedBox:'Baby has touched the bottle', awake:'Awake', sleepBtn:'Sleep', wakeBtn:'Awake', asleepAgo:function(d){return 'Asleep · '+d+' ago';}, awakeAgo:function(d){return 'Awake · '+d+' ago';}, feedTime:'Finished at',
     goodUntil:function(t,l){return 'Good until '+t+' ('+l+' left)';}, expired:function(t){return 'Expired at '+t+'. Throw it away.';},
     noPrep:'No bottle prepared recently.', prepRule:'Usable 2h after preparing, or 1h after the baby starts drinking.', bf:function(s){return 'Breastfeed'+(s?' ('+({l:'left',r:'right',b:'left + right'})[s]+')':'');},
     diaperE:function(k){return 'Diaper: '+({pee:'Pee',poop:'Poop',both:'Pee + poop'})[k];},
@@ -601,18 +643,18 @@ var T = {
     diaperSum:function(p,q,n){return p+' pee, '+q+' poop in the last '+n+' days';},
     language:'Language', password:'Password (SECRET in the script)', wrong:'Wrong password', logout:'Log out on this device',
     homeTip:'iPhone: tap Share > Add to Home Screen to open this like an app. Data is the same Google Sheet the Android app uses.',
-    about:'About', aboutText:function(){return 'Baby Milk Tracker web version '+WEB_VERSION+'. Needs internet. Loaded from: '+PAGE_SRC+'.';} },
+    about:'About', aboutText:function(){return 'BoSip web version '+WEB_VERSION+'. Needs internet. Loaded from: '+PAGE_SRC+'.';} },
   vi: { day:'Ngày', progress:'Biểu đồ', settings:'Cài đặt', today:'Hôm nay', milkToday:'Sữa hôm nay', milkDay:'Sữa ngày này',
     bottles:function(n){return n+' cữ bình';}, breasts:function(n){return n+' lần ti mẹ';},
     sleep:'Ngủ', asleep:function(m){return 'Ngủ '+dur(m);}, since:function(t){return 'Đang ngủ từ '+t;},
-    ago:function(d){return 'cách đây '+d;}, markSleep:'Ngủ lúc này', lastSleep:function(t,a){return 'Lần ngủ cuối: '+t+' (cách đây '+a+')';}, noSleep:'Chưa đánh dấu lần ngủ nào.',
+    ago:function(d){return 'cách đây '+d;}, markSleep:'Ngủ lúc này', lastSleep:function(t,a){return 'Lần ngủ cuối: '+t+' (cách đây '+a+')';}, noSleep:'Chưa ghi giấc ngủ nào.',
     fellAsleep:'Bắt đầu ngủ', wokeUp:'Đã dậy', addSleep:'+ Thêm giấc ngủ', diapers:'Bỉm', pee:'Tè', poop:'Ị', both:'Cả hai',
     log:'Nhật ký', nothing:'Chưa có gì.', addFeeding:'+ Thêm cữ ăn', editFeeding:'Sửa cữ ăn', bottle:'Bình', breast:'Ti mẹ',
     left:'Trái', right:'Phải', pickSide:'Chọn bên trái và/hoặc phải', ml:'Lượng (ml)', date:'Ngày', time:'Giờ', save:'Lưu', cancel:'Hủy', del:'Xóa',
     logDiaper:'Ghi bỉm', editDiaper:'Sửa bỉm', logSleep:'Ghi giấc ngủ', editSleep:'Sửa giấc ngủ', start:'Bắt đầu ngủ', end:'Thức dậy', still:'Vẫn đang ngủ',
     mlMilk:function(n,a){return (a?'khoảng ':'')+n+' ml sữa';}, approx:'Khoảng (không chính xác)', period:'Trong một khoảng thời gian', until:'Đến',
     prep:'Pha sữa', prepNow:'Vừa pha', addPrep:'+ Thêm giờ pha', logPrep:'Ghi giờ pha sữa', editPrep:'Sửa giờ pha sữa', prepE:'Pha sữa',
-    prepAt:function(t){return 'Pha lúc '+t;}, touched:function(t){return 'Bé bắt đầu ăn lúc '+t;},
+    prepAt:function(t){return 'Pha lúc '+t;}, touched:function(t){return 'Bé đã chạm miệng bình ('+t+')';}, touchedBox:'Bé đã chạm miệng bình', awake:'Dậy', sleepBtn:'Ngủ', wakeBtn:'Dậy', asleepAgo:function(d){return 'Đang ngủ · cách đây '+d;}, awakeAgo:function(d){return 'Đã dậy · cách đây '+d;}, feedTime:'Ăn xong lúc',
     goodUntil:function(t,l){return 'Dùng được đến '+t+' (còn '+l+')';}, expired:function(t){return 'Hết hạn lúc '+t+'. Đổ bỏ.';},
     noPrep:'Gần đây chưa pha bình nào.', prepRule:'Dùng được 2 tiếng sau khi pha, hoặc 1 tiếng sau khi bé chạm miệng vào bình.', bf:function(s){return 'Ti mẹ'+(s?' ('+({l:'trái',r:'phải',b:'trái + phải'})[s]+')':'');},
     diaperE:function(k){return 'Bỉm: '+({pee:'Tè',poop:'Ị',both:'Tè + ị'})[k];},
@@ -626,7 +668,7 @@ var T = {
     diaperSum:function(p,q,n){return p+' lần tè, '+q+' lần ị trong '+n+' ngày qua';},
     language:'Ngôn ngữ', password:'Mật khẩu (SECRET trong script)', wrong:'Sai mật khẩu', logout:'Đăng xuất trên máy này',
     homeTip:'iPhone: bấm Chia sẻ > Thêm vào MH chính để mở như một app. Dữ liệu dùng chung Google Sheet với app Android.',
-    about:'Thông tin', aboutText:function(){return 'Baby Milk Tracker bản web '+WEB_VERSION+'. Cần có mạng. Nguồn: '+PAGE_SRC+'.';} }
+    about:'Thông tin', aboutText:function(){return 'BoSip bản web '+WEB_VERSION+'. Cần có mạng. Nguồn: '+PAGE_SRC+'.';} }
 };
 var S = { rows: [], date: todayISO(), view: 'day', range: 7, lang: store.getItem('bmt_lang') || ((navigator.language||'').indexOf('vi')===0?'vi':'en'), key: store.getItem('bmt_key') || '' };
 function t(){ return T[S.lang]; }
@@ -682,15 +724,15 @@ function stats(d){
 }
 function ts(r, hm){ var p=r.date.split('-'), t=(hm||r.time).split(':'); return new Date(+p[0],p[1]-1,+p[2],+t[0],+t[1]).getTime(); }
 function fmtTime(ms){ var d=new Date(ms); return pad(d.getHours())+':'+pad(d.getMinutes()); }
-/** Latest prepared bottle: usable 2h after prep, or 1h after the first bottle feeding after it. */
+/** Latest prepared bottle: usable 2h after prep; once ticked "touched the bottle" (End column), 1h from then. */
 function prepStatus(){
   var preps=S.rows.filter(function(r){return kind(r)==='prep';}).sort(function(a,b){return ts(b)-ts(a);});
   if (!preps.length) return null;
-  var p=ts(preps[0]), limit=p+2*3600e3;
-  var first=S.rows.filter(function(r){ if(kind(r)!=='bottle') return false; var x=ts(r); return x>p && x<limit; })
-    .map(function(r){return ts(r);}).sort()[0];
-  return { prep:p, first:first, expires: first ? Math.min(limit, first+3600e3) : limit };
+  var r=preps[0], p=ts(r), limit=p+2*3600e3, touched=r.end ? endTs(r) : null;
+  return { row:r, prep:p, touched:touched, expires: touched ? Math.min(limit, Math.max(touched,p)+3600e3) : limit };
 }
+/** End time of a row; earlier than its start means the next day. */
+function endTs(r){ var x=ts(r, r.end); return x < ts(r) ? x + 86400e3 : x; }
 function lastSleep(){ var x=S.rows.filter(function(r){return kind(r)==='sleep';}); x.sort(function(a,b){return (b.date+b.time).localeCompare(a.date+a.time);}); return x[0]; }
 function ongoing(){ var x=S.rows.filter(function(r){return kind(r)==='sleep' && !r.end;}); x.sort(function(a,b){return (b.date+b.time).localeCompare(a.date+a.time);}); return x[0]; }
 
@@ -700,7 +742,7 @@ function ongoing(){ var x=S.rows.filter(function(r){return kind(r)==='sleep' && 
  * google.script.run is only a fallback: Safari on iPhone often blocks it ("NetworkError ... HTTP 0").
  */
 function call(fn, args, done){
-  var body = fn === 'api_load' ? { key: args[0], action: 'load' } : { key: args[0], upserts: args[1], deletes: args[2] };
+  var body = fn === 'api_load' ? { key: args[0], action: 'load', rev: args[1] } : { key: args[0], upserts: args[1], deletes: args[2] };
   if (window.fetch && /^https:/.test(EXEC_URL)) {
     fetch(EXEC_URL, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
       .then(function(r){ if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
@@ -715,10 +757,16 @@ function viaScriptRun(fn, args, done, firstErr){
 }
 function load(){
   status(t().loading);
-  call('api_load', [S.key], function(res){
+  // Send the revision of the cached rows: if the Sheet hasn't changed, it answers "unchanged" quickly.
+  call('api_load', [S.key, S.rows.length ? (store.getItem('bmt_rev') || '') : ''], function(res){
     if (!res.ok) { if (res.error==='wrong key') return showLogin(t().wrong); status(t().failed(res.error), true); return; }
-    S.rows = res.rows; lastSync=nowHM(); status(t().synced(lastSync)); render();
+    if (!res.unchanged) { S.rows = res.rows; cacheRows(res.rev); }
+    lastSync=nowHM(); status(t().synced(lastSync)); render();
   });
+}
+/** Keeps the last rows on the device so a reload shows them at once. */
+function cacheRows(rev){
+  try { store.setItem('bmt_rows', JSON.stringify(S.rows)); store.setItem('bmt_rev', rev || ''); } catch(e) { store.removeItem('bmt_rows'); store.removeItem('bmt_rev'); }
 }
 function save(upserts, deletes){
   // Show the change right away, then replace with what the Sheet returns.
@@ -728,7 +776,7 @@ function save(upserts, deletes){
   render(); status(t().saving);
   call('api_save', [S.key, upserts, deletes||[]], function(res){
     if (!res.ok) { status(t().failed(res.error), true); return; }
-    S.rows = res.rows; lastSync=nowHM(); status(t().synced(lastSync)); render();
+    S.rows = res.rows; cacheRows(res.rev); lastSync=nowHM(); status(t().synced(lastSync)); render();
   });
 }
 var lastSync='';
@@ -753,20 +801,27 @@ function render(){
   $('prepRule').textContent = ps ? '' : L.prepRule;
   $('prepBar').classList.toggle('hidden', !ps);
   if (ps){ var fr=Math.max(0,Math.min(1,(ps.expires-now)/Math.max(1,ps.expires-ps.prep))); var bi=$('prepBar').firstChild; bi.style.width=(fr*100)+'%'; bi.style.background=fr>0?'var(--prep)':'#d33'; }
-  $('prepTouched').textContent = ps && ps.first ? L.touched(fmtTime(ps.first)) : '';
+  $('prepTickBox').classList.toggle('hidden', !ps); $('prepTick').checked = !!(ps && ps.touched);
+  $('prepTouched').textContent = ps && ps.touched ? L.touched(fmtTime(ps.touched)) : L.touchedBox;
   var pu=$('prepUntil');
   if (!ps) { pu.textContent=L.noPrep; pu.style.color=''; }
   else if (now<ps.expires){ pu.textContent=L.goodUntil(fmtTime(ps.expires), dur(Math.floor((ps.expires-now)/60000)+1)); pu.style.color='var(--prep)'; }
   else { pu.textContent=L.expired(fmtTime(ps.expires)); pu.style.color='#d33'; }
   $('prepBtn').innerHTML='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>'+esc(L.prepNow); $('prepBtn').classList.toggle('hidden', !isToday); $('addPrep').title=L.addPrep;
   $('milkSub').textContent = L.bottles(st.bottles) + (st.breast? ', '+L.breasts(st.breast):'');
-  $('sleepLabel').textContent=L.sleep;
-  var ls=lastSleep(), og=ongoing();
-  $('sleepTotal').textContent = ls ? ls.time+(ls.date===todayISO()?'':' · '+(+ls.date.split('-')[2])+'/'+(+ls.date.split('-')[1])) : '';
-  var sub = ls ? [og ? L.since(og.time) : L.ago(dur(Math.max(0,Math.round((Date.now()-ts(ls))/60000))))] : [L.noSleep];
-  if (st.sleep>0) sub.push(L.asleep(st.sleep));
-  $('sleepNow').textContent = sub.join(' · ');
-  $('sleepBtn').innerHTML = og ? '<svg viewBox="0 0 24 24" fill="currentColor"><path d="m6.76 4.84-1.8-1.79-1.41 1.41 1.79 1.79zM1 10.5h3v2H1zM11 .55h2V3.5h-2zm8.04 2.495 1.408 1.407-1.79 1.79-1.407-1.408zm-1.8 15.115 1.79 1.8 1.41-1.41-1.8-1.79zM20 10.5h3v2h-3zm-8-5c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6-2.69-6-6-6zm0 10c-2.21 0-4-1.79-4-4s1.79-4 4-4 4 1.79 4 4-1.79 4-4 4zm-1 4h2v2.95h-2zm-7.45-.96 1.41 1.41 1.79-1.8-1.41-1.41z"/></svg>'+esc(L.wokeUp) : '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>'+esc(L.markSleep);
+  // Sleep card is a toggle: asleep (an unfinished sleep) or awake since the last sleep ended.
+  var ls=lastSleep(), og=ongoing(), since = og ? ts(og) : ls ? (ls.end ? endTs(ls) : ts(ls)) : null;
+  $('sleepLabel').textContent = (og || !ls) ? L.sleep : L.awake;
+  var bd=$('sleepBadge'); bd.innerHTML = og || !ls ? '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12.34 2.02C6.59 1.82 2 6.42 2 12c0 5.52 4.48 10 10 10 3.71 0 6.93-2.02 8.66-5.02-7.51-.25-12.09-8.43-8.32-14.96z"/></svg>' : '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M22.94 12.66c.04-.21.06-.43.06-.66s-.02-.45-.06-.66a4.008 4.008 0 0 0-2.81-3.17 9.114 9.114 0 0 0-2.19-2.91C16.36 3.85 14.28 3 12 3s-4.36.85-5.94 2.26c-.92.81-1.67 1.8-2.19 2.91a3.994 3.994 0 0 0-2.81 3.17c-.04.21-.06.43-.06.66s.02.45.06.66a4.008 4.008 0 0 0 2.81 3.17 8.977 8.977 0 0 0 2.17 2.89C7.62 20.14 9.71 21 12 21s4.38-.86 5.97-2.28c.9-.8 1.65-1.79 2.17-2.89a3.998 3.998 0 0 0 2.8-3.17zM19 14c-.1 0-.19-.02-.29-.03-.2.67-.49 1.29-.86 1.86C16.6 17.74 14.45 19 12 19s-4.6-1.26-5.85-3.17c-.37-.57-.66-1.19-.86-1.86-.1.01-.19.03-.29.03-1.1 0-2-.9-2-2s.9-2 2-2c.1 0 .19.02.29.03.2-.67.49-1.29.86-1.86C7.4 6.26 9.55 5 12 5s4.6 1.26 5.85 3.17c.37.57.66 1.19.86 1.86.1-.01.19-.03.29-.03 1.1 0 2 .9 2 2s-.9 2-2 2zM7.5 14c.76 1.77 2.49 3 4.5 3s3.74-1.23 4.5-3h-9z"/></svg>';
+  bd.style.background = og || !ls ? 'rgba(126,87,194,.18)' : 'rgba(242,182,48,.20)'; bd.style.color = og || !ls ? 'var(--sleep)' : 'var(--awake)';
+  if (since){ var sd=new Date(since), sIso=iso(sd);
+    $('sleepTotal').textContent = fmtTime(since)+(sIso===todayISO()?'':' · '+sd.getDate()+'/'+(sd.getMonth()+1));
+    var ago=dur(Math.max(0,Math.round((Date.now()-since)/60000)));
+    $('sleepNow').textContent = og ? L.asleepAgo(ago) : L.awakeAgo(ago);
+  } else { $('sleepTotal').textContent=''; $('sleepNow').textContent=L.noSleep; }
+  var sb=$('sleepBtn');
+  sb.innerHTML = og ? '<svg viewBox="0 0 24 24" fill="currentColor"><path d="m6.76 4.84-1.8-1.79-1.41 1.41 1.79 1.79zM1 10.5h3v2H1zM11 .55h2V3.5h-2zm8.04 2.495 1.408 1.407-1.79 1.79-1.407-1.408zm-1.8 15.115 1.79 1.8 1.41-1.41-1.8-1.79zM20 10.5h3v2h-3zm-8-5c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6-2.69-6-6-6zm0 10c-2.21 0-4-1.79-4-4s1.79-4 4-4 4 1.79 4 4-1.79 4-4 4zm-1 4h2v2.95h-2zm-7.45-.96 1.41 1.41 1.79-1.8-1.41-1.41z"/></svg>'+esc(L.wakeBtn) : '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12.34 2.02C6.59 1.82 2 6.42 2 12c0 5.52 4.48 10 10 10 3.71 0 6.93-2.02 8.66-5.02-7.51-.25-12.09-8.43-8.32-14.96z"/></svg>'+esc(L.sleepBtn);
+  sb.style.background = og ? 'rgba(242,182,48,.20)' : 'rgba(126,87,194,.18)'; sb.style.color = og ? 'var(--awake)' : 'var(--sleep)';
   $('diaperLabel').textContent=L.diapers; $('peeLabel').textContent=L.pee; $('poopLabel').textContent=L.poop;
   $('peeN').textContent=st.pee; $('poopN').textContent=st.poop;
   document.querySelector('.link[data-diaper]').textContent='+ '+L.both;
@@ -868,9 +923,9 @@ function feedDialog(r){
     '<div id="fPeriodBox"><div class="field"><label><input type="checkbox" id="fPeriod"'+(r&&r.end?' checked':'')+'> '+L.period+'</label></div>'+
     '<div class="field" id="fUntilBox"><label>'+L.until+'</label><input type="time" id="fUntil" value="'+(r&&r.end?r.end:'')+'"></div></div>' + buttons(!isNew));
   var breast = k==='breast';
-  function per(){ $('fUntilBox').classList.toggle('hidden', !$('fPeriod').checked); }
+  function per(){ $('fUntilBox').classList.toggle('hidden', !$('fPeriod').checked); $('fTime').previousSibling.textContent = (!breast && $('fPeriod').checked) ? L.time : L.feedTime; }
   $('fPeriod').onchange=per; per();
-  function mode(){ $('fBottle').className='chip'+(breast?'':' on'); $('fBreast').className='chip'+(breast?' on':''); $('fMlBox').classList.toggle('hidden',breast); $('fSideBox').classList.toggle('hidden',!breast); $('fPeriodBox').classList.toggle('hidden',breast); }
+  function mode(){ $('fBottle').className='chip'+(breast?'':' on'); $('fBreast').className='chip'+(breast?' on':''); $('fMlBox').classList.toggle('hidden',breast); $('fSideBox').classList.toggle('hidden',!breast); $('fPeriodBox').classList.toggle('hidden',breast); per(); }
   mode();
   $('fBottle').onclick=function(){breast=false;mode();}; $('fBreast').onclick=function(){breast=true;mode();};
   document.querySelectorAll('[data-ml]').forEach(function(b){ b.onclick=function(){ $('fMl').value=b.getAttribute('data-ml'); }; });
@@ -905,7 +960,7 @@ function sleepDialog(r){
 function prepDialog(r){
   var L=t();
   openSheet('<h2>'+(r?L.editPrep:L.logPrep)+'</h2>'+dateTimeFields(r?r.date:S.date, r?r.time:defaults())+'<div class="status" style="text-align:left">'+L.prepRule+'</div>'+buttons(!!r));
-  wire(r, function(){ var date=$('fDate').value, time=$('fTime').value; if(!date||!time) return false; return row(date,time,TYPE.prep,0,'',r&&r.uid); });
+  wire(r, function(){ var date=$('fDate').value, time=$('fTime').value; if(!date||!time) return false; return row(date,time,TYPE.prep,0,r?r.end:'',r&&r.uid); });
 }
 function wire(r, build){
   $('fCancel').onclick=closeSheet;
@@ -915,7 +970,7 @@ function wire(r, build){
 
 // ---- events ----
 function showLogin(err){ $('app').classList.add('hidden'); $('login').classList.remove('hidden'); $('lPass').textContent=t().password; $('lErr').textContent=err||''; }
-$('lBtn').onclick=function(){ S.key=$('pass').value.trim(); store.setItem('bmt_key',S.key); $('login').classList.add('hidden'); $('app').classList.remove('hidden'); load(); };
+$('lBtn').onclick=function(){ S.rows=[]; store.removeItem('bmt_rows'); store.removeItem('bmt_rev'); S.key=$('pass').value.trim(); store.setItem('bmt_key',S.key); $('login').classList.add('hidden'); $('app').classList.remove('hidden'); load(); };
 $('prev').onclick=function(){ S.date=addDays(S.date,-1); render(); };
 $('next').onclick=function(){ if (S.date<todayISO()) { S.date=addDays(S.date,1); render(); } };
 $('tDay').onclick=function(){ S.view='day'; render(); };
@@ -924,7 +979,9 @@ $('tSet').onclick=function(){ S.view='settings'; render(); };
 $('addFeed').onclick=function(){ feedDialog(null); };
 $('sleepBtn').onclick=function(){ var og=ongoing();
   if (og) save([row(og.date,og.time,TYPE.sleep,0,nowHM(),og.uid)],[]);
-  else { var t0=nowHM(); save([row(todayISO(),t0,TYPE.sleep,0,t0)],[]); } };
+  else save([row(todayISO(),nowHM(),TYPE.sleep,0,'')],[]); };
+$('prepTick').onchange=function(){ var ps=prepStatus(); if(!ps) return; var r=ps.row;
+  save([row(r.date,r.time,TYPE.prep,0,this.checked?nowHM():'',r.uid)],[]); };
 document.querySelectorAll('[data-diaper]').forEach(function(b){ b.onclick=function(){ diaperDialog(null,b.getAttribute('data-diaper')); }; });
 $('log').onclick=function(e){ var el=e.target.closest('.entry'); if(!el) return; var r=S.rows.filter(function(x){return x.uid===el.getAttribute('data-uid');})[0]; if(!r) return;
   var k=kind(r); if (k==='bottle'||k==='breast') feedDialog(r); else if (k==='sleep') sleepDialog(r); else if (k==='prep') prepDialog(r); else diaperDialog(r); };
@@ -933,11 +990,12 @@ $('addPrep').onclick=function(){ prepDialog(null); };
 setInterval(function(){ if (S.view==='day' && !document.hidden) render(); }, 30000);
 $('ranges').onclick=function(e){ var n=e.target.getAttribute('data-range'); if(n){ S.range=+n; render(); } };
 $('langs').onclick=function(e){ var l=e.target.getAttribute('data-lang'); if(l){ S.lang=l; store.setItem('bmt_lang',l); if (lastSync) status(t().synced(lastSync)); render(); } };
-$('logout').onclick=function(){ store.removeItem('bmt_key'); S.key=''; S.rows=[]; showLogin(); };
+$('logout').onclick=function(){ store.removeItem('bmt_key'); store.removeItem('bmt_rows'); store.removeItem('bmt_rev'); S.key=''; S.rows=[]; showLogin(); };
 $('modal').onclick=function(e){ if (e.target===$('modal')) closeSheet(); };
 document.addEventListener('visibilitychange', function(){ if (!document.hidden && S.key) load(); });
 
-if (S.key) { $('app').classList.remove('hidden'); render(); load(); } else showLogin();
+if (S.key) { try { S.rows = JSON.parse(store.getItem('bmt_rows') || '[]') || []; } catch(e) { S.rows = []; }
+  $('app').classList.remove('hidden'); render(); load(); } else showLogin();
 </script>
 </body>
 </html>

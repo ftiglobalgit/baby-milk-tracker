@@ -29,7 +29,9 @@ interface Strings {
     val approxLabel: String; val overPeriod: String; val until: String
     val prep: String; val preparedNow: String; val addPrep: String; val logPrep: String; val editPrep: String
     val prepEntry: String
-    fun prepAt(t: String): String; fun touchedAt(t: String): String
+    fun prepAt(t: String): String; fun touchedAt(t: String): String; val touchedBox: String
+    val awake: String; val sleepBtn: String; val wakeBtn: String; fun asleepAgo(d: String): String; fun awakeAgo(d: String): String
+    val feedTime: String
     fun goodUntil(t: String, left: String): String; fun expiredAt(t: String): String; val noPrep: String; val prepRule: String
     fun breastfeed(side: BreastSide?): String
     fun diaperEntry(t: DiaperType): String
@@ -83,7 +85,7 @@ object En : Strings {
     override fun sleepingSince(time: String) = "Sleeping since $time"
     override fun ago(d: String) = "$d ago"
     override val markSleep = "Asleep now"; override fun lastSleep(time: String, ago: String) = "Last sleep: $time ($ago ago)"
-    override val noSleepYet = "No sleep marked yet."
+    override val noSleepYet = "No sleep logged yet."
     override val log = "Log"; override val nothingLogged = "Nothing logged yet. Tap \"Add feeding\" to log milk."
     override val addFeeding = "Add feeding"
     override fun mlMilk(ml: Int, approx: Boolean) = (if (approx) "about " else "") + "$ml ml milk"
@@ -91,7 +93,11 @@ object En : Strings {
     override val prep = "Milk prepared"; override val preparedNow = "Just made"; override val addPrep = "+ Add time"
     override val logPrep = "Log milk prep"; override val editPrep = "Edit milk prep"; override val prepEntry = "Milk prepared"
     override fun prepAt(t: String) = "Prepared at $t"
-    override fun touchedAt(t: String) = "Baby started drinking at $t"
+    override fun touchedAt(t: String) = "Baby has touched the bottle ($t)"
+    override val touchedBox = "Baby has touched the bottle"
+    override val awake = "Awake"; override val sleepBtn = "Sleep"; override val wakeBtn = "Awake"
+    override fun asleepAgo(d: String) = "Asleep · $d ago"; override fun awakeAgo(d: String) = "Awake · $d ago"
+    override val feedTime = "Finished at"
     override fun goodUntil(t: String, left: String) = "Good until $t ($left left)"
     override fun expiredAt(t: String) = "Expired at $t. Throw it away."
     override val noPrep = "No bottle prepared recently."
@@ -139,7 +145,7 @@ object En : Strings {
     override fun lastSyncFailed(e: String) = "Last sync failed: $e"
     override fun lastSynced(t: String) = "Last synced $t"
     override val importKeep = "Import from Google Keep"
-    override val importKeepInfo = "In Keep, open a note, tap ⋮ > Send > Baby Milk Tracker. Or copy the note text and paste it here. " +
+    override val importKeepInfo = "In Keep, open a note, tap ⋮ > Send > BoSip. Or copy the note text and paste it here. " +
         "Format: a date line like 1/12, then lines like \"2h40 20ml + bỉm tè\", \"3h ti mẹ\", \"bỉm ị\", \"13h-15h ngủ\". " +
         "Entries already in the app are skipped, so importing the same note twice is safe."
     override val keepText = "Keep note text"; override val preview = "Preview"; override val import = "Import"
@@ -152,7 +158,7 @@ object En : Strings {
     override fun imported(added: Int, dupes: Int) = "Imported $added entries" + (if (dupes > 0) ", skipped $dupes already in the app" else "") + "."
     override val about = "About"
     override fun version(name: String, code: Long) = "Version $name (build $code)"
-    override val aboutText = "Baby Milk Tracker: milk, breastfeeding, diapers and sleep. Data stays on the phone and in your own Google Sheet."
+    override val aboutText = "BoSip: milk, breastfeeding, diapers and sleep. Data stays on the phone and in your own Google Sheet."
     override val checkUpdate = "Check for updates"; override val checking = "Checking…"
     override val upToDate = "You have the latest version."
     override fun updateAvailable(name: String) = "Version $name is available."
@@ -176,7 +182,7 @@ object Vi : Strings {
     override fun sleepingSince(time: String) = "Đang ngủ từ $time"
     override fun ago(d: String) = "cách đây $d"
     override val markSleep = "Ngủ lúc này"; override fun lastSleep(time: String, ago: String) = "Lần ngủ cuối: $time (cách đây $ago)"
-    override val noSleepYet = "Chưa đánh dấu lần ngủ nào."
+    override val noSleepYet = "Chưa ghi giấc ngủ nào."
     override val log = "Nhật ký"; override val nothingLogged = "Chưa có gì. Bấm \"Thêm cữ ăn\" để ghi sữa."
     override val addFeeding = "Thêm cữ ăn"
     override fun mlMilk(ml: Int, approx: Boolean) = (if (approx) "khoảng " else "") + "$ml ml sữa"
@@ -184,7 +190,11 @@ object Vi : Strings {
     override val prep = "Pha sữa"; override val preparedNow = "Vừa pha"; override val addPrep = "+ Thêm giờ pha"
     override val logPrep = "Ghi giờ pha sữa"; override val editPrep = "Sửa giờ pha sữa"; override val prepEntry = "Pha sữa"
     override fun prepAt(t: String) = "Pha lúc $t"
-    override fun touchedAt(t: String) = "Bé bắt đầu ăn lúc $t"
+    override fun touchedAt(t: String) = "Bé đã chạm miệng bình ($t)"
+    override val touchedBox = "Bé đã chạm miệng bình"
+    override val awake = "Dậy"; override val sleepBtn = "Ngủ"; override val wakeBtn = "Dậy"
+    override fun asleepAgo(d: String) = "Đang ngủ · cách đây $d"; override fun awakeAgo(d: String) = "Đã dậy · cách đây $d"
+    override val feedTime = "Ăn xong lúc"
     override fun goodUntil(t: String, left: String) = "Dùng được đến $t (còn $left)"
     override fun expiredAt(t: String) = "Hết hạn lúc $t. Đổ bỏ."
     override val noPrep = "Gần đây chưa pha bình nào."
@@ -231,7 +241,7 @@ object Vi : Strings {
     override fun lastSyncFailed(e: String) = "Đồng bộ lỗi: $e"
     override fun lastSynced(t: String) = "Đồng bộ lần cuối $t"
     override val importKeep = "Nhập từ Google Keep"
-    override val importKeepInfo = "Trong Keep, mở ghi chú, bấm ⋮ > Gửi > Baby Milk Tracker. Hoặc sao chép nội dung và dán vào đây. " +
+    override val importKeepInfo = "Trong Keep, mở ghi chú, bấm ⋮ > Gửi > BoSip. Hoặc sao chép nội dung và dán vào đây. " +
         "Định dạng: dòng ngày như 1/12, rồi các dòng như \"2h40 20ml + bỉm tè\", \"3h ti mẹ\", \"bỉm ị\", \"13h-15h ngủ\". " +
         "Mục đã có trong app sẽ được bỏ qua, nên nhập lại cùng ghi chú cũng không bị trùng."
     override val keepText = "Nội dung ghi chú Keep"; override val preview = "Xem trước"; override val import = "Nhập"
@@ -244,7 +254,7 @@ object Vi : Strings {
     override fun imported(added: Int, dupes: Int) = "Đã nhập $added mục" + (if (dupes > 0) ", bỏ qua $dupes mục đã có" else "") + "."
     override val about = "Thông tin"
     override fun version(name: String, code: Long) = "Phiên bản $name (bản dựng $code)"
-    override val aboutText = "Baby Milk Tracker: sữa, ti mẹ, bỉm và giấc ngủ. Dữ liệu nằm trên điện thoại và Google Sheet của bạn."
+    override val aboutText = "BoSip: sữa, ti mẹ, bỉm và giấc ngủ. Dữ liệu nằm trên điện thoại và Google Sheet của bạn."
     override val checkUpdate = "Kiểm tra cập nhật"; override val checking = "Đang kiểm tra…"
     override val upToDate = "Bạn đang dùng bản mới nhất."
     override fun updateAvailable(name: String) = "Đã có phiên bản $name."

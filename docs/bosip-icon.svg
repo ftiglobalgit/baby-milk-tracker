@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="108" height="108">
+  <rect width="108" height="108" fill="#DCEBFA"/>
+  <g transform="translate(54 56) scale(0.78) translate(-54 -56)">
+  <g stroke="#5B4636" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round">
+    <!-- onesie -->
+    <path d="M28,124 L28,100 Q28,76 54,74 Q80,76 80,100 L80,124 Z" fill="#A9CDEF"/>
+    <!-- ears -->
+    <circle cx="32.5" cy="52" r="5" fill="#FFE1C8"/>
+    <circle cx="75.5" cy="52" r="5" fill="#FFE1C8"/>
+    <!-- head -->
+    <circle cx="54" cy="50" r="22" fill="#FFE1C8"/>
+    <!-- hair curl -->
+    <path d="M47,30 Q50,23 57,25 Q62,27 59,31 Q56,33 54,30" fill="none"/>
+    <!-- eyes -->
+    <path d="M42.5,49 Q46,45.5 49.5,49" fill="none"/>
+    <path d="M58.5,49 Q62,45.5 65.5,49" fill="none"/>
+  </g>
+  <!-- cheeks -->
+  <circle cx="41" cy="56.5" r="3.6" fill="#FFB3AE" opacity="0.75"/>
+  <circle cx="67" cy="56.5" r="3.6" fill="#FFB3AE" opacity="0.75"/>
+  <!-- bottle + hands -->
+  <g transform="translate(-3 -3) rotate(-40 67 76)" stroke="#5B4636" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M63,61 Q67,51 71,61 Z" fill="#F7CFA6"/>
+    <rect x="59" y="60" width="16" height="6" rx="2" fill="#8FBCEB"/>
+    <rect x="60" y="66" width="14" height="24" rx="4.5" fill="#FFFFFF"/>
+    <path d="M60,76 L74,76 L74,85.5 Q74,90 69.5,90 L64.5,90 Q60,90 60,85.5 Z" fill="#FFF3D1" stroke="none"/>
+    <rect x="60" y="66" width="14" height="24" rx="4.5" fill="none"/>
+    <circle cx="59.6" cy="76" r="4" fill="#FFE1C8"/>
+    <circle cx="74.4" cy="76" r="4" fill="#FFE1C8"/>
+  </g>
+  </g>
+</svg>
