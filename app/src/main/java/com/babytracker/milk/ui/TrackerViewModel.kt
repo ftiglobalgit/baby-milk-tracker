@@ -169,7 +169,7 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
     fun fellAsleepNow() = saveSleep(Sleep(start = System.currentTimeMillis()))
     /** One-tap mark of when the baby fell asleep: start == end, so it adds no hours. */
     fun markSleepNow() { val now = System.currentTimeMillis(); saveSleep(Sleep(start = now, end = now)) }
-    fun wokeUpNow() { ongoingSleep.value?.let { saveSleep(it.copy(end = System.currentTimeMillis())) } }
+    fun wokeUpNow() { lastSleep.value?.takeIf { it.end == null }?.let { saveSleep(it.copy(end = System.currentTimeMillis())) } }
 
     // ---- Google Sheet sync ----
 

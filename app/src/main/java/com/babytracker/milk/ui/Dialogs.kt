@@ -229,6 +229,34 @@ fun PrepDialog(
     )
 }
 
+/** Edit or delete the wake-up of a sleep. Deleting it means the baby is still asleep. */
+@Composable
+fun WakeDialog(initial: Sleep, onDismiss: () -> Unit, onSave: (Sleep) -> Unit, onDelete: () -> Unit) {
+    val t = LocalStrings.current
+    var end by remember { mutableLongStateOf(initial.end ?: System.currentTimeMillis()) }
+    val realEnd = run {
+        val zone = ZoneId.systemDefault()
+        val s = Instant.ofEpochMilli(initial.start).atZone(zone)
+        val e = Instant.ofEpochMilli(end).atZone(zone)
+        var c = s.withHour(e.hour).withMinute(e.minute).withSecond(0).withNano(0)
+        if (c.isBefore(s)) c = c.plusDays(1)
+        c.toInstant().toEpochMilli()
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(t.wokeAt) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                TimeField(t.wokeAt, end) { end = it }
+                Text(t.fellAsleepEntry + " " + formatTime(initial.start) + " · " + durationText(((realEnd - initial.start) / 60_000).toInt()),
+                    style = MaterialTheme.typography.bodyMedium)
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(initial.copy(end = realEnd)) }) { Text(t.save) } },
+        dismissButton = { DialogDismiss(onDelete, onDismiss) },
+    )
+}
+
 @Composable
 private fun DialogDismiss(onDelete: (() -> Unit)?, onDismiss: () -> Unit) {
     val t = LocalStrings.current

@@ -31,7 +31,7 @@ interface Strings {
     val prepEntry: String
     fun prepAt(t: String): String; fun touchedAt(t: String): String; val touchedBox: String
     val awake: String; val sleepBtn: String; val wakeBtn: String; fun asleepAgo(d: String): String; fun awakeAgo(d: String): String
-    val feedTime: String
+    val feedTime: String; val fellAsleepEntry: String; fun wokeUpEntry(slept: String): String; val wokeAt: String
     fun goodUntil(t: String, left: String): String; fun expiredAt(t: String): String; val noPrep: String; val prepRule: String
     fun breastfeed(side: BreastSide?): String
     fun diaperEntry(t: DiaperType): String
@@ -97,9 +97,10 @@ object En : Strings {
     override val touchedBox = "Baby started drinking"
     override val awake = "Awake"; override val sleepBtn = "Sleep"; override val wakeBtn = "Awake"
     override fun asleepAgo(d: String) = "Asleep · $d ago"; override fun awakeAgo(d: String) = "Awake · $d ago"
-    override val feedTime = "Finished at"
+    override val feedTime = "Finished at"; override val fellAsleepEntry = "Fell asleep"
+    override fun wokeUpEntry(slept: String) = "Woke up (slept $slept)"; override val wokeAt = "Woke up at"
     override fun goodUntil(t: String, left: String) = "Good until $t ($left left)"
-    override fun expiredAt(t: String) = "Expired at $t. Throw it away."
+    override fun expiredAt(t: String) = "Expired at $t."
     override val noPrep = "No bottle prepared recently."
     override val prepRule = "Usable 2h after preparing, or 1h if the baby has started drinking."
     override fun breastfeed(side: BreastSide?) = "Breastfeed" + when (side) {
@@ -194,7 +195,8 @@ object Vi : Strings {
     override val touchedBox = "Bé đã uống dở"
     override val awake = "Dậy"; override val sleepBtn = "Ngủ"; override val wakeBtn = "Dậy"
     override fun asleepAgo(d: String) = "Đang ngủ · cách đây $d"; override fun awakeAgo(d: String) = "Đã dậy · cách đây $d"
-    override val feedTime = "Ăn xong lúc"
+    override val feedTime = "Ăn xong lúc"; override val fellAsleepEntry = "Ngủ"
+    override fun wokeUpEntry(slept: String) = "Dậy (ngủ $slept)"; override val wokeAt = "Dậy lúc"
     override fun goodUntil(t: String, left: String) = "Dùng được đến $t (còn $left)"
     override fun expiredAt(t: String) = "Hết hạn lúc $t. Đổ bỏ."
     override val noPrep = "Gần đây chưa pha bình nào."

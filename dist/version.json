@@ -1,6 +1,6 @@
 {
-  "versionCode": 12,
-  "versionName": "4.0.1",
+  "versionCode": 13,
+  "versionName": "4.0.2",
   "apk": "https://github.com/ftiglobalgit/baby-milk-tracker/raw/main/dist/BoSip.apk",
-  "notes": "Pha sữa: \"Bé đã uống dở\" — tick thì hạn dùng còn 1 tiếng sau khi pha, bỏ tick thì về lại 2 tiếng."
+  "notes": "Nhật ký có dòng \"Dậy\" riêng: xoá dòng đó thì bé quay về trạng thái đang ngủ. Thẻ Ngủ/Dậy luôn theo giấc ngủ mới nhất."
 }

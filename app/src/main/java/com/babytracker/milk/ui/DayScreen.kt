@@ -65,6 +65,7 @@ import com.babytracker.milk.data.Diaper
 import com.babytracker.milk.data.DiaperType
 import com.babytracker.milk.data.Feeding
 import com.babytracker.milk.data.Sleep
+import com.babytracker.milk.data.startOfDay
 import com.babytracker.milk.data.toLocalDate
 import com.babytracker.milk.data.MilkPrep
 import androidx.compose.material.icons.filled.Blender
@@ -83,6 +84,8 @@ private sealed interface Entry { val timestamp: Long; val key: String }
 private data class FeedEntry(val f: Feeding) : Entry { override val timestamp get() = f.timestamp; override val key get() = "f${f.id}" }
 private data class DiaperEntry(val d: Diaper) : Entry { override val timestamp get() = d.timestamp; override val key get() = "d${d.id}" }
 private data class SleepEntry(val s: Sleep) : Entry { override val timestamp get() = s.start; override val key get() = "s${s.id}" }
+/** Waking up is its own log line, so deleting it puts the baby back to sleep. */
+private data class WakeEntry(val s: Sleep) : Entry { override val timestamp get() = s.end ?: s.start; override val key get() = "w${s.id}" }
 private data class PrepEntry(val p: MilkPrep) : Entry { override val timestamp get() = p.timestamp; override val key get() = "p${p.id}" }
 
 fun formatTime(ts: Long): String =
@@ -106,12 +109,16 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
     var editFeeding by remember { mutableStateOf<Feeding?>(null) }
     var editDiaper by remember { mutableStateOf<Diaper?>(null) }
     var editSleep by remember { mutableStateOf<Sleep?>(null) }
+    var editWake by remember { mutableStateOf<Sleep?>(null) }
     var editPrep by remember { mutableStateOf<MilkPrep?>(null) }
 
     fun defaultTimestamp(): Long = defaultTimeFor(day.date)
 
     val entries: List<Entry> = remember(day) {
-        (day.feedings.map { FeedEntry(it) } + day.diapers.map { DiaperEntry(it) } + day.sleeps.map { SleepEntry(it) } +
+        val from = startOfDay(day.date, zone); val to = startOfDay(day.date.plusDays(1), zone)
+        (day.feedings.map { FeedEntry(it) } + day.diapers.map { DiaperEntry(it) } +
+            day.sleeps.filter { it.end != null && it.end in from until to }.map { WakeEntry(it) } + // before its sleep when equal
+            day.sleeps.filter { it.start in from until to }.map { SleepEntry(it) } +
             day.preps.map { PrepEntry(it) })
             .sortedByDescending { it.timestamp }
     }
@@ -214,8 +221,8 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
                 var sleepNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
                 LaunchedEffect(Unit) { while (true) { delay(30_000); sleepNow = System.currentTimeMillis() } }
                 // Toggle: asleep (an unfinished sleep exists) or awake (since the last sleep ended).
-                val asleep = ongoing
                 val last = lastSleep
+                val asleep = last?.takeIf { it.end == null }
                 val since = asleep?.start ?: last?.let { it.end ?: it.start }
                 TileCard(
                     if (asleep != null) Icons.Filled.Bedtime else Icons.Filled.ChildCare,
@@ -294,10 +301,15 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
                     )
                     is SleepEntry -> EntryRow(
                         time = formatTime(e.timestamp),
-                        title = t.sleepEntry(formatTime(e.s.start), e.s.end?.let { formatTime(it) },
-                            e.s.end?.let { durationText(((it - e.s.start) / 60_000).toInt()) }),
+                        title = t.fellAsleepEntry,
                         icon = { Icon(Icons.Filled.Bedtime, null, tint = SleepColor) },
                         onClick = { editSleep = e.s },
+                    )
+                    is WakeEntry -> EntryRow(
+                        time = formatTime(e.timestamp),
+                        title = t.wokeUpEntry(durationText((((e.s.end ?: e.s.start) - e.s.start) / 60_000).toInt())),
+                        icon = { Icon(Icons.Filled.ChildCare, null, tint = AwakeColor) },
+                        onClick = { editWake = e.s },
                     )
                 }
                 HorizontalDivider()
@@ -333,6 +345,14 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
             onDismiss = { editPrep = null },
             onSave = { vm.savePrep(it); editPrep = null },
             onDelete = if (p.id != 0L) ({ vm.deletePrep(p); editPrep = null }) else null,
+        )
+    }
+    editWake?.let { s ->
+        WakeDialog(
+            initial = s,
+            onDismiss = { editWake = null },
+            onSave = { vm.saveSleep(it); editWake = null },
+            onDelete = { vm.saveSleep(s.copy(end = null)); editWake = null },
         )
     }
     editSleep?.let { s ->

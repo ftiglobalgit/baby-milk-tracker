@@ -611,7 +611,7 @@ const PAGE_HTML = String.raw`<!DOCTYPE html>
 <div id="modal" class="modal hidden"><div class="sheet" id="sheet"></div></div>
 
 <script>
-var WEB_VERSION = '4.0.1';
+var WEB_VERSION = '4.0.2';
 var PAGE_SRC = '__PAGE_SRC__'; // where the server got this page: GitHub or built-in (reason)
 var NEEDS_API = 1; // must be <= API_VERSION in Code.gs
 var EXEC_URL = '__EXEC_URL__'; // filled in by the script when the page is served
@@ -629,8 +629,8 @@ var T = {
     logDiaper:'Log diaper', editDiaper:'Edit diaper', logSleep:'Log sleep', editSleep:'Edit sleep', start:'Fell asleep', end:'Woke up', still:'Still asleep',
     mlMilk:function(n,a){return (a?'about ':'')+n+' ml milk';}, approx:'About (not exact)', period:'Over a period', until:'Until',
     prep:'Milk prepared', prepNow:'Just made', addPrep:'+ Add time', logPrep:'Log milk prep', editPrep:'Edit milk prep', prepE:'Milk prepared',
-    prepAt:function(t){return 'Prepared at '+t;}, touched:function(t){return 'Baby started drinking ('+t+')';}, touchedBox:'Baby started drinking', awake:'Awake', sleepBtn:'Sleep', wakeBtn:'Awake', asleepAgo:function(d){return 'Asleep · '+d+' ago';}, awakeAgo:function(d){return 'Awake · '+d+' ago';}, feedTime:'Finished at',
-    goodUntil:function(t,l){return 'Good until '+t+' ('+l+' left)';}, expired:function(t){return 'Expired at '+t+'. Throw it away.';},
+    prepAt:function(t){return 'Prepared at '+t;}, touched:function(t){return 'Baby started drinking ('+t+')';}, touchedBox:'Baby started drinking', awake:'Awake', sleepBtn:'Sleep', wakeBtn:'Awake', asleepAgo:function(d){return 'Asleep · '+d+' ago';}, awakeAgo:function(d){return 'Awake · '+d+' ago';}, feedTime:'Finished at', fellE:'Fell asleep', wokeE:function(d){return 'Woke up (slept '+d+')';}, wokeAt:'Woke up at',
+    goodUntil:function(t,l){return 'Good until '+t+' ('+l+' left)';}, expired:function(t){return 'Expired at '+t+'.';},
     noPrep:'No bottle prepared recently.', prepRule:'Usable 2h after preparing, or 1h if the baby has started drinking.', bf:function(s){return 'Breastfeed'+(s?' ('+({l:'left',r:'right',b:'left + right'})[s]+')':'');},
     diaperE:function(k){return 'Diaper: '+({pee:'Pee',poop:'Poop',both:'Pee + poop'})[k];},
     sleepE:function(a,b,d){return b===a?'Fell asleep at '+a:b?'Sleep '+a+'–'+b+' ('+d+')':'Sleeping since '+a;},
@@ -654,7 +654,7 @@ var T = {
     logDiaper:'Ghi bỉm', editDiaper:'Sửa bỉm', logSleep:'Ghi giấc ngủ', editSleep:'Sửa giấc ngủ', start:'Bắt đầu ngủ', end:'Thức dậy', still:'Vẫn đang ngủ',
     mlMilk:function(n,a){return (a?'khoảng ':'')+n+' ml sữa';}, approx:'Khoảng (không chính xác)', period:'Trong một khoảng thời gian', until:'Đến',
     prep:'Pha sữa', prepNow:'Vừa pha', addPrep:'+ Thêm giờ pha', logPrep:'Ghi giờ pha sữa', editPrep:'Sửa giờ pha sữa', prepE:'Pha sữa',
-    prepAt:function(t){return 'Pha lúc '+t;}, touched:function(t){return 'Bé đã uống dở ('+t+')';}, touchedBox:'Bé đã uống dở', awake:'Dậy', sleepBtn:'Ngủ', wakeBtn:'Dậy', asleepAgo:function(d){return 'Đang ngủ · cách đây '+d;}, awakeAgo:function(d){return 'Đã dậy · cách đây '+d;}, feedTime:'Ăn xong lúc',
+    prepAt:function(t){return 'Pha lúc '+t;}, touched:function(t){return 'Bé đã uống dở ('+t+')';}, touchedBox:'Bé đã uống dở', awake:'Dậy', sleepBtn:'Ngủ', wakeBtn:'Dậy', asleepAgo:function(d){return 'Đang ngủ · cách đây '+d;}, awakeAgo:function(d){return 'Đã dậy · cách đây '+d;}, feedTime:'Ăn xong lúc', fellE:'Ngủ', wokeE:function(d){return 'Dậy (ngủ '+d+')';}, wokeAt:'Dậy lúc',
     goodUntil:function(t,l){return 'Dùng được đến '+t+' (còn '+l+')';}, expired:function(t){return 'Hết hạn lúc '+t+'. Đổ bỏ.';},
     noPrep:'Gần đây chưa pha bình nào.', prepRule:'Dùng được 2 tiếng sau khi pha, hoặc 1 tiếng nếu bé đã uống dở.', bf:function(s){return 'Ti mẹ'+(s?' ('+({l:'trái',r:'phải',b:'trái + phải'})[s]+')':'');},
     diaperE:function(k){return 'Bỉm: '+({pee:'Tè',poop:'Ị',both:'Tè + ị'})[k];},
@@ -673,7 +673,7 @@ var T = {
 var S = { rows: [], date: todayISO(), view: 'day', range: 7, lang: store.getItem('bmt_lang') || ((navigator.language||'').indexOf('vi')===0?'vi':'en'), key: store.getItem('bmt_key') || '' };
 function t(){ return T[S.lang]; }
 function $(id){ return document.getElementById(id); }
-var ICON={bottle:'m3 2 2.01 18.23C5.13 21.23 5.97 22 7 22h10c1.03 0 1.87-.77 1.99-1.77L21 2H3zm9 17c-1.66 0-3-1.34-3-3 0-2 3-5.4 3-5.4s3 3.4 3 5.4c0 1.66-1.34 3-3 3zm6.33-11H5.67l-.44-4h13.53l-.43 4z',breast:'M9 4c0-1.11.89-2 2-2s2 .89 2 2-.89 2-2 2-2-.89-2-2zm7 9a3.285 3.285 0 0 0-2-3c0-1.66-1.34-3-3-3s-3 1.34-3 3v7h2v5h3v-5h3v-4z',sleep:'M12.34 2.02C6.59 1.82 2 6.42 2 12c0 5.52 4.48 10 10 10 3.71 0 6.93-2.02 8.66-5.02-7.51-.25-12.09-8.43-8.32-14.96z',diaper:'M14 8v2h-3L8.31 8.82 7 12.75V22H3V12l1.58-4.63A2.003 2.003 0 0 1 7.3 6.18l4.15 1.83L14 8zM8 1c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm1 18h12v-2H9v2zm10.5-3c.83 0 1.5-.67 1.5-1.5s-.67-1.5-1.5-1.5-1.5.67-1.5 1.5.67 1.5 1.5 1.5zM13 12c0-.55-.45-1-1-1H9v2h2v1c0 1.1.9 2 2 2h2c1.1 0 2-.9 2-2v-3h-2v2h-2v-1z',prep:'M16.13 15.13 18 3h-4V2h-4v1H5c-1.1 0-2 .9-2 2v4c0 1.1.9 2 2 2h2.23l.64 4.13C6.74 16.05 6 17.43 6 19v1c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2v-1c0-1.57-.74-2.95-1.87-3.87zM5 9V5h1.31l.62 4H5zm7 10c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm2.29-5H9.72L8.33 5h7.34l-1.38 9z'};
+var ICON={awake:'M22.94 12.66c.04-.21.06-.43.06-.66s-.02-.45-.06-.66a4.008 4.008 0 0 0-2.81-3.17 9.114 9.114 0 0 0-2.19-2.91C16.36 3.85 14.28 3 12 3s-4.36.85-5.94 2.26c-.92.81-1.67 1.8-2.19 2.91a3.994 3.994 0 0 0-2.81 3.17c-.04.21-.06.43-.06.66s.02.45.06.66a4.008 4.008 0 0 0 2.81 3.17 8.977 8.977 0 0 0 2.17 2.89C7.62 20.14 9.71 21 12 21s4.38-.86 5.97-2.28c.9-.8 1.65-1.79 2.17-2.89a3.998 3.998 0 0 0 2.8-3.17zM19 14c-.1 0-.19-.02-.29-.03-.2.67-.49 1.29-.86 1.86C16.6 17.74 14.45 19 12 19s-4.6-1.26-5.85-3.17c-.37-.57-.66-1.19-.86-1.86-.1.01-.19.03-.29.03-1.1 0-2-.9-2-2s.9-2 2-2c.1 0 .19.02.29.03.2-.67.49-1.29.86-1.86C7.4 6.26 9.55 5 12 5s4.6 1.26 5.85 3.17c.37.57.66 1.19.86 1.86.1-.01.19-.03.29-.03 1.1 0 2 .9 2 2s-.9 2-2 2zM7.5 14c.76 1.77 2.49 3 4.5 3s3.74-1.23 4.5-3h-9z',bottle:'m3 2 2.01 18.23C5.13 21.23 5.97 22 7 22h10c1.03 0 1.87-.77 1.99-1.77L21 2H3zm9 17c-1.66 0-3-1.34-3-3 0-2 3-5.4 3-5.4s3 3.4 3 5.4c0 1.66-1.34 3-3 3zm6.33-11H5.67l-.44-4h13.53l-.43 4z',breast:'M9 4c0-1.11.89-2 2-2s2 .89 2 2-.89 2-2 2-2-.89-2-2zm7 9a3.285 3.285 0 0 0-2-3c0-1.66-1.34-3-3-3s-3 1.34-3 3v7h2v5h3v-5h3v-4z',sleep:'M12.34 2.02C6.59 1.82 2 6.42 2 12c0 5.52 4.48 10 10 10 3.71 0 6.93-2.02 8.66-5.02-7.51-.25-12.09-8.43-8.32-14.96z',diaper:'M14 8v2h-3L8.31 8.82 7 12.75V22H3V12l1.58-4.63A2.003 2.003 0 0 1 7.3 6.18l4.15 1.83L14 8zM8 1c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm1 18h12v-2H9v2zm10.5-3c.83 0 1.5-.67 1.5-1.5s-.67-1.5-1.5-1.5-1.5.67-1.5 1.5.67 1.5 1.5 1.5zM13 12c0-.55-.45-1-1-1H9v2h2v1c0 1.1.9 2 2 2h2c1.1 0 2-.9 2-2v-3h-2v2h-2v-1z',prep:'M16.13 15.13 18 3h-4V2h-4v1H5c-1.1 0-2 .9-2 2v4c0 1.1.9 2 2 2h2.23l.64 4.13C6.74 16.05 6 17.43 6 19v1c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2v-1c0-1.57-.74-2.95-1.87-3.87zM5 9V5h1.31l.62 4H5zm7 10c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm2.29-5H9.72L8.33 5h7.34l-1.38 9z'};
 function icon(n,c){ return '<svg class="li" viewBox="0 0 24 24" fill="currentColor" style="color:'+c+'"><path d="'+ICON[n]+'"/></svg>'; }
 function esc(s){ return String(s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
 function pad(n){ return ('0'+n).slice(-2); }
@@ -734,7 +734,8 @@ function prepStatus(){
 /** End time of a row; earlier than its start means the next day. */
 function endTs(r){ var x=ts(r, r.end); return x < ts(r) ? x + 86400e3 : x; }
 function lastSleep(){ var x=S.rows.filter(function(r){return kind(r)==='sleep';}); x.sort(function(a,b){return (b.date+b.time).localeCompare(a.date+a.time);}); return x[0]; }
-function ongoing(){ var x=S.rows.filter(function(r){return kind(r)==='sleep' && !r.end;}); x.sort(function(a,b){return (b.date+b.time).localeCompare(a.date+a.time);}); return x[0]; }
+/** Asleep = the latest sleep has no wake-up time. */
+function ongoing(){ var x=lastSleep(); return x && !x.end ? x : null; }
 
 // ---- server ----
 /**
@@ -826,13 +827,17 @@ function render(){
   $('peeN').textContent=st.pee; $('poopN').textContent=st.poop;
   document.querySelector('.link[data-diaper]').textContent='+ '+L.both;
   $('logLabel').textContent=L.log; $('addFeed').textContent=L.addFeeding; $('addFeed').classList.toggle('hidden', S.view!=='day');
-  var items=S.rows.filter(function(r){return r.date===d;}).sort(function(a,b){return b.time.localeCompare(a.time);});
-  $('log').innerHTML = items.length ? items.map(function(r){
-    var k=kind(r), txt, color;
+  // Each sleep gives two lines: "fell asleep" on its start, "woke up" on its end (deleting that one = still asleep).
+  var items=S.rows.filter(function(r){return r.date===d;}).map(function(r){return {r:r, t:r.time};});
+  S.rows.forEach(function(r){ if (kind(r)==='sleep' && r.end && iso(new Date(endTs(r)))===d) items.push({r:r, t:r.end, wake:true}); });
+  items.sort(function(a,b){return b.t.localeCompare(a.t) || (b.wake?1:0)-(a.wake?1:0);});
+  $('log').innerHTML = items.length ? items.map(function(it){
+    var r=it.r, k=kind(r), txt, color;
+    if (it.wake) return '<div class="entry" data-uid="'+esc(r.uid)+'" data-wake="1"><span class="t">'+esc(r.end)+'</span>'+icon('awake','var(--awake)')+'<span>'+esc(L.wokeE(dur(Math.round((endTs(r)-ts(r))/60000))))+'</span></div>';
     if (k==='bottle'){txt=L.mlMilk(r.ml,r.approx);color='var(--p)';}
     else if (k==='prep'){txt=L.prepE;color='var(--mute)';}
     else if (k==='breast'){txt=L.bf(side(r));color='var(--breast)';}
-    else if (k==='sleep'){var m=r.end?(mins(r.end)-mins(r.time)+1440)%1440:0; txt=L.sleepE(r.time,r.end,dur(m));color='var(--sleep)';}
+    else if (k==='sleep'){txt=L.fellE;color='var(--sleep)';}
     else {txt=L.diaperE(k);color=k==='pee'?'var(--pee)':'var(--poop)';}
     return '<div class="entry" data-uid="'+esc(r.uid)+'"><span class="t"'+(k==='bottle'&&r.end?' style="width:110px"':'')+'>'+esc(r.time+(k==='bottle'&&r.end?'–'+r.end:''))+'</span>'+icon(k==='pee'||k==='poop'||k==='both'?'diaper':k, color)+'<span>'+esc(txt)+'</span></div>';
   }).join('') : '<div class="status" style="text-align:left">'+L.nothing+'</div>';
@@ -946,6 +951,14 @@ function diaperDialog(r, preset){
   document.querySelectorAll('[data-k]').forEach(function(b){ b.onclick=function(){ k=b.getAttribute('data-k'); document.querySelectorAll('[data-k]').forEach(function(c){c.className='chip'+(c===b?' on':'');}); }; });
   wire(r, function(){ var date=$('fDate').value, time=$('fTime').value; if(!date||!time) return false; return row(date,time,TYPE[k],0,'',r&&r.uid); });
 }
+function wakeDialog(r){
+  var L=t();
+  openSheet('<h2>'+L.wokeAt+'</h2><div class="field"><label>'+L.wokeAt+'</label><input type="time" id="fTime" value="'+r.end+'"></div>'+
+    '<div class="status" style="text-align:left">'+esc(L.fellE+' '+r.time)+'</div>'+buttons(true));
+  $('fCancel').onclick=closeSheet;
+  $('fSave').onclick=function(){ var v=$('fTime').value; if(!v) return; closeSheet(); save([row(r.date,r.time,TYPE.sleep,0,v,r.uid)],[]); };
+  $('fDel').onclick=function(){ closeSheet(); save([row(r.date,r.time,TYPE.sleep,0,'',r.uid)],[]); }; // still asleep
+}
 function sleepDialog(r){
   var L=t(), start=r?r.time:defaults();
   var endDefault = r&&r.end ? r.end : (function(){ var m=(mins(start)+60)%1440; return pad(Math.floor(m/60))+':'+pad(m%60); })();
@@ -984,6 +997,7 @@ $('prepTick').onchange=function(){ var ps=prepStatus(); if(!ps) return; var r=ps
   save([row(r.date,r.time,TYPE.prep,0,this.checked?nowHM():'',r.uid)],[]); };
 document.querySelectorAll('[data-diaper]').forEach(function(b){ b.onclick=function(){ diaperDialog(null,b.getAttribute('data-diaper')); }; });
 $('log').onclick=function(e){ var el=e.target.closest('.entry'); if(!el) return; var r=S.rows.filter(function(x){return x.uid===el.getAttribute('data-uid');})[0]; if(!r) return;
+  if (el.getAttribute('data-wake')) return wakeDialog(r);
   var k=kind(r); if (k==='bottle'||k==='breast') feedDialog(r); else if (k==='sleep') sleepDialog(r); else if (k==='prep') prepDialog(r); else diaperDialog(r); };
 $('prepBtn').onclick=function(){ save([row(todayISO(),nowHM(),TYPE.prep,0,'')],[]); };
 $('addPrep').onclick=function(){ prepDialog(null); };
