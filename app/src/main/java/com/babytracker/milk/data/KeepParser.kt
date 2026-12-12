@@ -109,7 +109,7 @@ object KeepParser {
                     // "13h-15h30 ngủ" = sleep from 13:00 to 15:30 (end before start = next morning)
                     val end = if (endH != null && endH <= 23 && endMin <= 59) {
                         val t = LocalTime.of(endH, endMin)
-                        ts(if (t <= LocalTime.of(h, min)) currentDay.plusDays(1) else currentDay, t)
+                        ts(if (t < LocalTime.of(h, min)) currentDay.plusDays(1) else currentDay, t)
                     } else null
                     sleeps += Sleep(start = at, end = end)
                     continue

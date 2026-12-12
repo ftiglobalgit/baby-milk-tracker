@@ -99,7 +99,7 @@ object SheetMapper {
         val s = KeepParser.simplify(r.type)
         if (Regex("""\bngu\b|\bsleep\b""").containsMatchIn(s)) {
             val end = parseTime(r.end)?.let {
-                val endDate = if (it <= time) date.plusDays(1) else date
+                val endDate = if (it < time) date.plusDays(1) else date
                 endDate.atTime(it).atZone(zone).toInstant().toEpochMilli()
             }
             return AsSleep(Sleep(start = ts, end = end, uid = r.uid, updatedAt = r.updated, dirty = false))

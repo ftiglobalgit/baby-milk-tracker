@@ -29,7 +29,13 @@ Do the same on your partner's phone.
 The app syncs when it opens, a moment after each change, and when you tap **Sync** on the Day screen.
 Without internet it keeps working and sends the changes next time.
 
-## 4. Import the old Keep notes
+## 4. iPhone (or any browser)
+
+Open the same **Web app URL** in Safari, enter the password once, then tap **Share > Add to Home Screen**.
+It opens like an app with the same screens (Day, Progress, Settings, English / Tiếng Việt) and works on the same Sheet data
+as the Android app. It needs internet. Nothing to install, no App Store, nothing to renew.
+
+## 5. Import the old Keep notes
 
 For each Keep note (one per month): open it in Keep, tap **⋮ > Send > Baby Milk Tracker**, check the preview, tap **Import**.
 (Or copy the note text and paste it into **Settings > Import from Google Keep**.)
@@ -64,5 +70,5 @@ Each month tab (`12_2026`, `11_2026`, ...) has:
 
 ## Changing the script later
 
-If you paste a new version of `Code.gs`, use **Deploy > Manage deployments > edit (pencil) > Version: New version > Deploy**,
+If you paste a new version of `Code.gs` (it now includes the web page, so it is one file), use **Deploy > Manage deployments > edit (pencil) > Version: New version > Deploy**,
 so the URL stays the same.

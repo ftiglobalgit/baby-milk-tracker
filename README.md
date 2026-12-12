@@ -11,6 +11,7 @@ A simple, offline Android app for parents to track how much milk a baby drinks e
 - **Language**: English or Tiếng Việt (Settings). Settings > About shows the app version.
 - **Diaper counter**: log Pee, Poop, or Both (Both counts once for each). Daily pee and poop counts are shown separately.
 - **Google Sheet sync** (optional): share the log between phones through your own Google Sheet, one tab per month (`12_2026`), with daily totals, a Keep-style note per day and a chart. Setup: [docs/google-sheet-setup.md](docs/google-sheet-setup.md).
+- **iPhone / web version**: opening the Sheet's web app URL in Safari gives the same tracker (Add to Home Screen). Source: `apps-script/page.html`, embedded into `Code.gs` with `python3 tools/embed_page.py`.
 - **Import from Google Keep**: send a Keep note to the app (or paste it) to import old entries like `2h40 20ml + bỉm tè`.
 - **Progress charts**: bar chart of ml per day for the last 7, 14, 30 or 90 days, with the average line, and a pee/poop chart per day.
 - **Offline-first**: all data is stored on the phone (Room / SQLite) and works without internet; sync catches up when online.

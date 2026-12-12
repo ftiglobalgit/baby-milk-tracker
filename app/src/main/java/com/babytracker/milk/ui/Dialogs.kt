@@ -154,7 +154,7 @@ fun SleepDialog(
         val s = Instant.ofEpochMilli(start).atZone(zone)
         val e = Instant.ofEpochMilli(end).atZone(zone)
         var candidate = s.withHour(e.hour).withMinute(e.minute).withSecond(0).withNano(0)
-        if (!candidate.isAfter(s)) candidate = candidate.plusDays(1)
+        if (candidate.isBefore(s)) candidate = candidate.plusDays(1)
         candidate.toInstant().toEpochMilli()
     }
 
