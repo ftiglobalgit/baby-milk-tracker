@@ -396,7 +396,7 @@ const PAGE_HTML = String.raw`<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <style>
-  :root { --p:#3A6FC4; --pee:#E0A800; --poop:#8D6E63; --sleep:#7E57C2; --breast:#D9694E; --bg:#f6f7fb; --card:#fff; --fg:#1b1c1f; --mute:#666; --line:#e3e5ea; }
+  :root { --p:#3A6FC4; --pee:#E0A800; --poop:#8D6E63; --sleep:#7E57C2; --breast:#D9694E; --prep:#26A69A; --bg:#f6f7fb; --card:#fff; --fg:#1b1c1f; --mute:#666; --line:#e3e5ea; }
   @media (prefers-color-scheme: dark) { :root { --p:#9EC2FF; --bg:#121316; --card:#1d1f24; --fg:#e8e9ec; --mute:#a0a3aa; --line:#30333a; } }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   body { margin:0; font:16px -apple-system, system-ui, sans-serif; background:var(--bg); color:var(--fg); padding-bottom:80px; }
@@ -406,7 +406,7 @@ const PAGE_HTML = String.raw`<!DOCTYPE html>
   button.ghost { background:transparent; color:var(--p); border:1px solid var(--line); }
   button.icon { background:transparent; color:var(--fg); font-size:22px; padding:4px 10px; }
   button:disabled { opacity:.35; }
-  .card { background:var(--card); border-radius:16px; margin:10px 12px; padding:14px; }
+  .card { background:var(--card); border-radius:24px; margin:10px 12px; padding:14px; }
   .label { font-size:13px; color:var(--mute); font-weight:600; }
   .big { font-size:42px; font-weight:800; color:var(--p); text-align:center; }
   .center { text-align:center; }
@@ -434,6 +434,26 @@ const PAGE_HTML = String.raw`<!DOCTYPE html>
   .chip.on { background:var(--p); color:#fff; border-color:var(--p); }
   svg text { fill:var(--mute); font-size:10px; }
   .hidden { display:none !important; }
+  .tile { border-radius:24px; padding:12px 14px 16px 16px; }
+  .tile-h { display:flex; align-items:center; gap:12px; min-height:44px; margin-bottom:6px; }
+  .tile-h .t { flex:1; font-size:16px; font-weight:600; }
+  .badge { width:36px; height:36px; border-radius:50%; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+  .badge svg, .icon2 svg, .pill svg, .dtile svg { width:20px; height:20px; display:block; }
+  .icon2 { background:transparent; color:var(--mute); padding:8px; border-radius:50%; }
+  .link { background:transparent; color:var(--p); padding:8px 6px; font-weight:600; }
+  .tile-b { display:flex; align-items:center; gap:12px; }
+  .tile-b .info { flex:1; min-width:0; }
+  .bigt { font-size:28px; font-weight:600; line-height:1.25; }
+  .sub { color:var(--mute); font-size:14px; }
+  .small { font-size:12px; margin-top:6px; }
+  .small:empty { display:none; }
+  .pill { display:inline-flex; align-items:center; gap:6px; border-radius:999px; padding:11px 16px; font-weight:600; white-space:nowrap; }
+  .bar { height:6px; border-radius:3px; background:var(--line); margin-top:12px; overflow:hidden; }
+  .bar i { display:block; height:100%; border-radius:3px; }
+  .dtiles { display:flex; gap:12px; }
+  .dtile { flex:1; display:flex; align-items:center; gap:10px; border-radius:20px; padding:14px; color:var(--fg); text-align:left; }
+  .dtile .info { flex:1; display:flex; flex-direction:column; }
+  .dtile b { font-size:26px; font-weight:600; line-height:1.2; }
 </style>
 </head>
 <body>
@@ -456,27 +476,25 @@ const PAGE_HTML = String.raw`<!DOCTYPE html>
       <div class="big" id="milkTotal"></div>
       <div id="milkSub"></div>
     </div>
-    <div class="card">
-      <div class="label" id="prepLabel"></div>
-      <div style="font-size:20px;font-weight:700;margin:6px 0" id="prepAt"></div>
-      <div id="prepTouched"></div>
-      <div id="prepUntil" style="font-weight:700"></div>
-      <div class="status" style="text-align:left" id="prepRule"></div>
-      <div class="row" style="margin-top:8px"><button id="prepBtn"></button><button class="ghost" id="addPrep"></button></div>
+    <div class="card tile">
+      <div class="tile-h"><span class="badge" style="background:rgba(38,166,154,.18);color:var(--prep)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 2h6v2h-1v2.1c1.7.5 3 2 3 3.9v10c0 1.1-.9 2-2 2H9c-1.1 0-2-.9-2-2V10c0-1.9 1.3-3.4 3-3.9V4H9V2zm0 10v2h6v-2H9z"/></svg></span><span class="t" id="prepLabel"></span><button class="icon2" id="addPrep"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg></button></div>
+      <div class="tile-b"><div class="info"><div class="bigt" id="prepAt"></div><div class="sub" id="prepUntil"></div></div>
+        <button class="pill" id="prepBtn" style="background:rgba(38,166,154,.18);color:var(--prep)"></button></div>
+      <div class="bar" id="prepBar"><i></i></div>
+      <div class="sub small" id="prepTouched"></div>
+      <div class="sub small" id="prepRule"></div>
     </div>
-    <div class="card">
-      <div class="label" id="sleepLabel"></div>
-      <div style="font-size:18px;font-weight:700;margin:6px 0" id="sleepTotal"></div>
-      <div id="sleepNow" style="color:var(--sleep)"></div>
-      <div class="row" style="margin-top:8px"><button id="sleepBtn" style="background:var(--sleep)"></button><button class="ghost" id="addSleep"></button></div>
+    <div class="card tile">
+      <div class="tile-h"><span class="badge" style="background:rgba(126,87,194,.18);color:var(--sleep)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12.34 2.02C6.59 1.82 2 6.42 2 12c0 5.52 4.48 10 10 10 3.71 0 6.93-2.02 8.66-5.02-7.51-.25-12.09-8.43-8.32-14.96z"/></svg></span><span class="t" id="sleepLabel"></span></div>
+      <div class="tile-b"><div class="info"><div class="bigt" id="sleepTotal"></div><div class="sub" id="sleepNow"></div></div>
+        <button class="pill" id="sleepBtn" style="background:rgba(126,87,194,.18);color:var(--sleep)"></button></div>
     </div>
-    <div class="card">
-      <div class="label" id="diaperLabel"></div>
-      <div class="counts">
-        <div><span class="dot" style="background:var(--pee)"></span><span id="peeLabel"></span><b id="peeN"></b></div>
-        <div><span class="dot" style="background:var(--poop)"></span><span id="poopLabel"></span><b id="poopN"></b></div>
+    <div class="card tile">
+      <div class="tile-h"><span class="badge" style="background:rgba(141,110,99,.18);color:var(--poop)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 6h18v3c0 4.4-3.6 8-8 8h-2c-4.4 0-8-3.6-8-8V6zm2 2v1c0 3.3 2.7 6 6 6h2c3.3 0 6-2.7 6-6V8H5z"/></svg></span><span class="t" id="diaperLabel"></span><button class="link" data-diaper="both"></button></div>
+      <div class="dtiles">
+        <button class="dtile" data-diaper="pee" style="background:rgba(224,168,0,.12)"><span style="color:var(--pee)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2c-5.33 4.55-8 8.48-8 11.8 0 4.98 3.8 8.2 8 8.2s8-3.22 8-8.2c0-3.32-2.67-7.25-8-11.8z"/></svg></span><span class="info"><span class="sub" id="peeLabel"></span><b id="peeN"></b></span><span style="color:var(--pee)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg></span></button>
+        <button class="dtile" data-diaper="poop" style="background:rgba(141,110,99,.12)"><span style="color:var(--poop)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M10 12c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zM6 8c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 8c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm12-8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm-4 8c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm4-4c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm-4-4c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm-4-4c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg></span><span class="info"><span class="sub" id="poopLabel"></span><b id="poopN"></b></span><span style="color:var(--poop)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg></span></button>
       </div>
-      <div class="row"><button class="ghost" data-diaper="pee"></button><button class="ghost" data-diaper="poop"></button><button class="ghost" data-diaper="both"></button></div>
     </div>
     <div class="card"><div class="label" id="logLabel"></div><div id="log"></div></div>
     <button class="fab" id="addFeed"></button>
@@ -500,7 +518,7 @@ const PAGE_HTML = String.raw`<!DOCTYPE html>
 <div id="modal" class="modal hidden"><div class="sheet" id="sheet"></div></div>
 
 <script>
-var WEB_VERSION = '3.6';
+var WEB_VERSION = '3.7';
 var EXEC_URL = '__EXEC_URL__'; // filled in by the script when the page is served
 // Storage can be blocked in some embedded/private browsers: fall back to memory.
 var store = (function(){ var mem={}; try { store.setItem('bmt_t','1'); localStorage.removeItem('bmt_t'); return localStorage; }
@@ -509,13 +527,13 @@ var T = {
   en: { day:'Day', progress:'Progress', settings:'Settings', today:'Today', milkToday:'Milk today', milkDay:'Milk this day',
     bottles:function(n){return n+' bottle'+(n==1?'':'s');}, breasts:function(n){return n+' breastfeed'+(n==1?'':'s');},
     sleep:'Sleep', asleep:function(m){return dur(m)+' asleep';}, since:function(t){return 'Sleeping since '+t;},
-    markSleep:'Asleep now', lastSleep:function(t,a){return 'Last sleep: '+t+' ('+a+' ago)';}, noSleep:'No sleep marked yet.',
+    ago:function(d){return d+' ago';}, markSleep:'Asleep now', lastSleep:function(t,a){return 'Last sleep: '+t+' ('+a+' ago)';}, noSleep:'No sleep marked yet.',
     fellAsleep:'Fell asleep now', wokeUp:'Woke up now', addSleep:'+ Add sleep', diapers:'Diapers', pee:'Pee', poop:'Poop', both:'Both',
     log:'Log', nothing:'Nothing logged yet.', addFeeding:'+ Add feeding', editFeeding:'Edit feeding', bottle:'Bottle', breast:'Breast',
     left:'Left', right:'Right', pickSide:'Tick left and/or right', ml:'Amount (ml)', date:'Date', time:'Time', save:'Save', cancel:'Cancel', del:'Delete',
     logDiaper:'Log diaper', editDiaper:'Edit diaper', logSleep:'Log sleep', editSleep:'Edit sleep', start:'Fell asleep', end:'Woke up', still:'Still asleep',
     mlMilk:function(n,a){return (a?'about ':'')+n+' ml milk';}, approx:'About (not exact)', period:'Over a period', until:'Until',
-    prep:'Milk prepared', prepNow:'Prepared now', addPrep:'+ Add time', logPrep:'Log milk prep', editPrep:'Edit milk prep', prepE:'Milk prepared',
+    prep:'Milk prepared', prepNow:'Just made', addPrep:'+ Add time', logPrep:'Log milk prep', editPrep:'Edit milk prep', prepE:'Milk prepared',
     prepAt:function(t){return 'Prepared at '+t;}, touched:function(t){return 'Baby started drinking at '+t;},
     goodUntil:function(t,l){return 'Good until '+t+' ('+l+' left)';}, expired:function(t){return 'Expired at '+t+'. Throw it away.';},
     noPrep:'No bottle prepared recently.', prepRule:'Usable 2h after preparing, or 1h after the baby starts drinking.', bf:function(s){return 'Breastfeed'+(s?' ('+({l:'left',r:'right',b:'left + right'})[s]+')':'');},
@@ -534,13 +552,13 @@ var T = {
   vi: { day:'Ngày', progress:'Biểu đồ', settings:'Cài đặt', today:'Hôm nay', milkToday:'Sữa hôm nay', milkDay:'Sữa ngày này',
     bottles:function(n){return n+' cữ bình';}, breasts:function(n){return n+' lần ti mẹ';},
     sleep:'Ngủ', asleep:function(m){return 'Ngủ '+dur(m);}, since:function(t){return 'Đang ngủ từ '+t;},
-    markSleep:'Ngủ lúc này', lastSleep:function(t,a){return 'Lần ngủ cuối: '+t+' (cách đây '+a+')';}, noSleep:'Chưa đánh dấu lần ngủ nào.',
+    ago:function(d){return 'cách đây '+d;}, markSleep:'Ngủ lúc này', lastSleep:function(t,a){return 'Lần ngủ cuối: '+t+' (cách đây '+a+')';}, noSleep:'Chưa đánh dấu lần ngủ nào.',
     fellAsleep:'Bắt đầu ngủ', wokeUp:'Đã dậy', addSleep:'+ Thêm giấc ngủ', diapers:'Bỉm', pee:'Tè', poop:'Ị', both:'Cả hai',
     log:'Nhật ký', nothing:'Chưa có gì.', addFeeding:'+ Thêm cữ ăn', editFeeding:'Sửa cữ ăn', bottle:'Bình', breast:'Ti mẹ',
     left:'Trái', right:'Phải', pickSide:'Chọn bên trái và/hoặc phải', ml:'Lượng (ml)', date:'Ngày', time:'Giờ', save:'Lưu', cancel:'Hủy', del:'Xóa',
     logDiaper:'Ghi bỉm', editDiaper:'Sửa bỉm', logSleep:'Ghi giấc ngủ', editSleep:'Sửa giấc ngủ', start:'Bắt đầu ngủ', end:'Thức dậy', still:'Vẫn đang ngủ',
     mlMilk:function(n,a){return (a?'khoảng ':'')+n+' ml sữa';}, approx:'Khoảng (không chính xác)', period:'Trong một khoảng thời gian', until:'Đến',
-    prep:'Pha sữa', prepNow:'Vừa pha sữa', addPrep:'+ Thêm giờ pha', logPrep:'Ghi giờ pha sữa', editPrep:'Sửa giờ pha sữa', prepE:'Pha sữa',
+    prep:'Pha sữa', prepNow:'Vừa pha', addPrep:'+ Thêm giờ pha', logPrep:'Ghi giờ pha sữa', editPrep:'Sửa giờ pha sữa', prepE:'Pha sữa',
     prepAt:function(t){return 'Pha lúc '+t;}, touched:function(t){return 'Bé bắt đầu ăn lúc '+t;},
     goodUntil:function(t,l){return 'Dùng được đến '+t+' (còn '+l+')';}, expired:function(t){return 'Hết hạn lúc '+t+'. Đổ bỏ.';},
     noPrep:'Gần đây chưa pha bình nào.', prepRule:'Dùng được 2 tiếng sau khi pha, hoặc 1 tiếng sau khi bé chạm miệng vào bình.', bf:function(s){return 'Ti mẹ'+(s?' ('+({l:'trái',r:'phải',b:'trái + phải'})[s]+')':'');},
@@ -676,22 +694,27 @@ function render(){
   $('milkLabel').textContent = isToday?L.milkToday:L.milkDay; $('milkTotal').textContent = (st.approx?'~':'')+st.ml+' ml';
   var ps=prepStatus(), now=Date.now(); if (ps && now-ps.expires>6*3600e3) ps=null;
   $('prepLabel').textContent=L.prep; $('prepRule').textContent=L.prepRule;
-  $('prepAt').textContent = ps ? L.prepAt(fmtTime(ps.prep)) : L.noPrep;
+  $('prepAt').textContent = ps ? fmtTime(ps.prep) : '';
+  $('prepRule').textContent = ps ? '' : L.prepRule;
+  $('prepBar').classList.toggle('hidden', !ps);
+  if (ps){ var fr=Math.max(0,Math.min(1,(ps.expires-now)/Math.max(1,ps.expires-ps.prep))); var bi=$('prepBar').firstChild; bi.style.width=(fr*100)+'%'; bi.style.background=fr>0?'var(--prep)':'#d33'; }
   $('prepTouched').textContent = ps && ps.first ? L.touched(fmtTime(ps.first)) : '';
   var pu=$('prepUntil');
-  if (!ps) pu.textContent='';
-  else if (now<ps.expires){ pu.textContent=L.goodUntil(fmtTime(ps.expires), dur(Math.floor((ps.expires-now)/60000)+1)); pu.style.color='var(--p)'; }
+  if (!ps) { pu.textContent=L.noPrep; pu.style.color=''; }
+  else if (now<ps.expires){ pu.textContent=L.goodUntil(fmtTime(ps.expires), dur(Math.floor((ps.expires-now)/60000)+1)); pu.style.color='var(--prep)'; }
   else { pu.textContent=L.expired(fmtTime(ps.expires)); pu.style.color='#d33'; }
-  $('prepBtn').textContent=L.prepNow; $('prepBtn').classList.toggle('hidden', !isToday); $('addPrep').textContent=L.addPrep;
+  $('prepBtn').innerHTML='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>'+esc(L.prepNow); $('prepBtn').classList.toggle('hidden', !isToday); $('addPrep').title=L.addPrep;
   $('milkSub').textContent = L.bottles(st.bottles) + (st.breast? ', '+L.breasts(st.breast):'');
   $('sleepLabel').textContent=L.sleep;
-  var ls=lastSleep(); $('sleepTotal').textContent = ls ? L.lastSleep(ls.time+(ls.date===todayISO()?'':' '+(+ls.date.split('-')[2])+'/'+(+ls.date.split('-')[1])), dur(Math.max(0,Math.round((Date.now()-ts(ls))/60000)))) : L.noSleep;
-  var og=ongoing(); $('sleepNow').textContent = (og ? L.since(og.time) : '') + (st.sleep>0 ? (og?' · ':'')+L.asleep(st.sleep) : '');
-  $('sleepBtn').textContent = og?L.wokeUp:L.markSleep; $('sleepBtn').classList.remove('hidden');
-  $('addSleep').textContent=L.addSleep;
+  var ls=lastSleep(), og=ongoing();
+  $('sleepTotal').textContent = ls ? ls.time+(ls.date===todayISO()?'':' · '+(+ls.date.split('-')[2])+'/'+(+ls.date.split('-')[1])) : '';
+  var sub = ls ? [og ? L.since(og.time) : L.ago(dur(Math.max(0,Math.round((Date.now()-ts(ls))/60000))))] : [L.noSleep];
+  if (st.sleep>0) sub.push(L.asleep(st.sleep));
+  $('sleepNow').textContent = sub.join(' · ');
+  $('sleepBtn').innerHTML = og ? '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 7a5 5 0 100 10 5 5 0 000-10zM2 13h2v-2H2v2zm18 0h2v-2h-2v2zM11 2v2h2V2h-2zm0 18v2h2v-2h-2zM5.99 4.58L4.58 5.99l1.41 1.41 1.41-1.41zM18.01 16.6l-1.41 1.41 1.41 1.41 1.41-1.41zM19.42 5.99l-1.41-1.41-1.41 1.41 1.41 1.41zM7.4 18.01l-1.41-1.41-1.41 1.41 1.41 1.41z"/></svg>'+esc(L.wokeUp) : '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>'+esc(L.markSleep);
   $('diaperLabel').textContent=L.diapers; $('peeLabel').textContent=L.pee; $('poopLabel').textContent=L.poop;
   $('peeN').textContent=st.pee; $('poopN').textContent=st.poop;
-  document.querySelectorAll('[data-diaper]').forEach(function(b){ b.textContent='+ '+L[b.getAttribute('data-diaper')]; });
+  document.querySelector('.link[data-diaper]').textContent='+ '+L.both;
   $('logLabel').textContent=L.log; $('addFeed').textContent=L.addFeeding; $('addFeed').classList.toggle('hidden', S.view!=='day');
   var items=S.rows.filter(function(r){return r.date===d;}).sort(function(a,b){return b.time.localeCompare(a.time);});
   $('log').innerHTML = items.length ? items.map(function(r){
@@ -844,7 +867,6 @@ $('tDay').onclick=function(){ S.view='day'; render(); };
 $('tProg').onclick=function(){ S.view='progress'; render(); };
 $('tSet').onclick=function(){ S.view='settings'; render(); };
 $('addFeed').onclick=function(){ feedDialog(null); };
-$('addSleep').onclick=function(){ sleepDialog(null); };
 $('sleepBtn').onclick=function(){ var og=ongoing();
   if (og) save([row(og.date,og.time,TYPE.sleep,0,nowHM(),og.uid)],[]);
   else { var t0=nowHM(); save([row(todayISO(),t0,TYPE.sleep,0,t0)],[]); } };

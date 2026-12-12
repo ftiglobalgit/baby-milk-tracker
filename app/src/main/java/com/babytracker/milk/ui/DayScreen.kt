@@ -1,6 +1,18 @@
 package com.babytracker.milk.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.Grain
+import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.WbSunny
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Surface
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -75,6 +87,7 @@ fun formatTime(ts: Long): String =
 
 val SleepColor = Color(0xFF7E57C2)
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
     val t = LocalStrings.current
@@ -100,7 +113,12 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
             .sortedByDescending { it.timestamp }
     }
 
-    Box(modifier.fillMaxSize()) {
+    // Pull down to sync with the Google Sheet.
+    PullToRefreshBox(
+        isRefreshing = sync.running,
+        onRefresh = vm::syncNow,
+        modifier = modifier.fillMaxSize(),
+    ) {
         LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 96.dp),
@@ -122,7 +140,7 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
                 SyncLine(sync, onSync = vm::syncNow)
             }
             item {
-                Card(Modifier.fillMaxWidth()) {
+                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
                     Column(Modifier.padding(20.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(if (isToday) t.milkToday else t.milkThisDay, style = MaterialTheme.typography.labelLarge)
                         Text((if (day.anyApprox) "~" else "") + "${day.totalMl} ml", style = MaterialTheme.typography.displayMedium,
@@ -136,93 +154,93 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
                 // Prepared bottle: when it was made and until when it can be used.
                 var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
                 LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text(t.prep, style = MaterialTheme.typography.labelLarge)
-                        val ps = prepStatus?.takeIf { now - it.expiresAt < 6 * 60 * 60_000L }
-                        if (ps == null) {
-                            Text(t.noPrep, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 6.dp))
-                        } else {
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 6.dp)) {
-                                Icon(Icons.Filled.Blender, null, tint = MaterialTheme.colorScheme.primary)
-                                Spacer(Modifier.width(8.dp))
-                                Text(t.prepAt(formatTime(ps.prep.timestamp)), style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold)
-                            }
-                            ps.firstFeed?.let { Text(t.touchedAt(formatTime(it)), style = MaterialTheme.typography.bodyMedium) }
-                            if (now < ps.expiresAt) {
-                                Text(t.goodUntil(formatTime(ps.expiresAt), durationText(((ps.expiresAt - now) / 60_000).toInt() + 1)),
-                                    color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                val ps = prepStatus?.takeIf { now - it.expiresAt < 6 * 60 * 60_000L }
+                TileCard(Icons.Filled.Blender, PrepColor, t.prep, trailing = {
+                    IconButton(onClick = { editPrep = MilkPrep(timestamp = defaultTimestamp()) }) {
+                        Icon(Icons.Outlined.Schedule, t.addPrep, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            if (ps == null) {
+                                Text(t.noPrep, style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                             } else {
-                                Text(t.expiredAt(formatTime(ps.expiresAt)), color = MaterialTheme.colorScheme.error,
-                                    fontWeight = FontWeight.Bold)
+                                Text(formatTime(ps.prep.timestamp), style = MaterialTheme.typography.headlineMedium,
+                                    fontWeight = FontWeight.SemiBold)
+                                val ok = now < ps.expiresAt
+                                Text(
+                                    if (ok) t.goodUntil(formatTime(ps.expiresAt), durationText(((ps.expiresAt - now) / 60_000).toInt() + 1))
+                                    else t.expiredAt(formatTime(ps.expiresAt)),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (ok) PrepColor else MaterialTheme.colorScheme.error,
+                                )
                             }
                         }
+                        if (isToday) ActionButton(Icons.Filled.Add, t.preparedNow, PrepColor, vm::preparedNow)
+                    }
+                    if (ps != null) {
+                        val total = (ps.expiresAt - ps.prep.timestamp).coerceAtLeast(1)
+                        val left = ((ps.expiresAt - now).toFloat() / total).coerceIn(0f, 1f)
+                        LinearProgressIndicator(
+                            progress = { left },
+                            modifier = Modifier.fillMaxWidth().padding(top = 12.dp).height(6.dp).clip(CircleShape),
+                            color = if (left > 0f) PrepColor else MaterialTheme.colorScheme.error,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                            drawStopIndicator = {},
+                            gapSize = 0.dp,
+                        )
+                        ps.firstFeed?.let {
+                            Text(t.touchedAt(formatTime(it)), style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+                        }
+                    } else {
                         Text(t.prepRule, style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (isToday) Button(onClick = vm::preparedNow, modifier = Modifier.weight(1f)) { Text(t.preparedNow) }
-                            OutlinedButton(onClick = { editPrep = MilkPrep(timestamp = defaultTimestamp()) },
-                                modifier = Modifier.weight(1f)) { Text(t.addPrep) }
-                        }
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
                     }
                 }
             }
             item {
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text(t.sleep, style = MaterialTheme.typography.labelLarge)
-                        var sleepNow by remember { mutableStateOf(System.currentTimeMillis()) }
-                        LaunchedEffect(Unit) { while (true) { delay(30_000); sleepNow = System.currentTimeMillis() } }
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
-                            Icon(Icons.Filled.Bedtime, null, tint = SleepColor)
-                            Spacer(Modifier.width(8.dp))
+                var sleepNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
+                LaunchedEffect(Unit) { while (true) { delay(30_000); sleepNow = System.currentTimeMillis() } }
+                TileCard(Icons.Filled.Bedtime, SleepColor, t.sleep) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
                             val last = lastSleep
-                            Text(
-                                if (last == null) t.noSleepYet
-                                else t.lastSleep(
-                                    if (last.start.toLocalDate(zone) == LocalDate.now()) formatTime(last.start)
-                                    else "${formatTime(last.start)} ${last.start.toLocalDate(zone).format(DateTimeFormatter.ofPattern("d/M"))}",
-                                    durationText(((sleepNow - last.start).coerceAtLeast(0) / 60_000).toInt()),
-                                ),
-                                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                            )
-                        }
-                        val mins = day.sleepMinutes(zone)
-                        if (mins > 0) Text(t.sleepTotal(mins), style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        ongoing?.let { Text(t.sleepingSince(formatTime(it.start)), color = SleepColor,
-                            style = MaterialTheme.typography.bodyMedium) }
-                        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (ongoing != null) {
-                                Button(onClick = vm::wokeUpNow, modifier = Modifier.weight(1f)) { Text(t.wokeUp) }
+                            if (last == null) {
+                                Text(t.noSleepYet, style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                             } else {
-                                Button(onClick = vm::markSleepNow, modifier = Modifier.weight(1f)) { Text(t.markSleep) }
+                                val sameDay = last.start.toLocalDate(zone) == LocalDate.now()
+                                Text(formatTime(last.start) + if (sameDay) "" else " · " +
+                                    last.start.toLocalDate(zone).format(DateTimeFormatter.ofPattern("d/M")),
+                                    style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+                                val sub = mutableListOf(
+                                    if (ongoing != null) t.sleepingSince(formatTime(ongoing!!.start))
+                                    else t.ago(durationText(((sleepNow - last.start).coerceAtLeast(0) / 60_000).toInt())))
+                                val mins = day.sleepMinutes(zone)
+                                if (mins > 0) sub += t.sleepTotal(mins)
+                                Text(sub.joinToString(" · "), style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            OutlinedButton(onClick = {
-                                val start = defaultTimestamp()
-                                editSleep = Sleep(start = start, end = start + 60 * 60_000)
-                            }, modifier = Modifier.weight(1f)) { Text(t.addSleep) }
                         }
+                        if (ongoing != null) ActionButton(Icons.Outlined.WbSunny, t.wokeUp, SleepColor, vm::wokeUpNow)
+                        else ActionButton(Icons.Filled.Add, t.markSleep, SleepColor, vm::markSleepNow)
                     }
                 }
             }
             item {
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text(t.diapers, style = MaterialTheme.typography.labelLarge)
-                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                            Counter(t.pee, day.pee, PeeColor)
-                            Counter(t.poop, day.poop, PoopColor)
+                TileCard(Icons.Filled.BabyChangingStation, PoopColor, t.diapers, trailing = {
+                    TextButton(onClick = { editDiaper = Diaper(timestamp = defaultTimestamp(), type = DiaperType.BOTH) }) {
+                        Text("+ " + t.both)
+                    }
+                }) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        DiaperTile(t.pee, day.pee, PeeColor, Icons.Filled.WaterDrop, Modifier.weight(1f)) {
+                            editDiaper = Diaper(timestamp = defaultTimestamp(), type = DiaperType.PEE)
                         }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            DiaperType.entries.forEach { type ->
-                                OutlinedButton(
-                                    onClick = { editDiaper = Diaper(timestamp = defaultTimestamp(), type = type) },
-                                    modifier = Modifier.weight(1f),
-                                    contentPadding = PaddingValues(4.dp),
-                                ) { Text("+ " + if (type == DiaperType.BOTH) t.both else t.diaperType(type)) }
-                            }
+                        DiaperTile(t.poop, day.poop, PoopColor, Icons.Filled.Grain, Modifier.weight(1f)) {
+                            editDiaper = Diaper(timestamp = defaultTimestamp(), type = DiaperType.POOP)
                         }
                     }
                 }
@@ -320,15 +338,56 @@ fun defaultTimeFor(date: LocalDate): Long {
     else date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
 }
 
+val PrepColor = Color(0xFF26A69A)
+
+/** Card with a round tinted icon badge and a title, used for prep, sleep and diapers. */
 @Composable
-private fun Counter(label: String, value: Int, color: Color) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(10.dp).clip(CircleShape).background(color))
-            Spacer(Modifier.width(6.dp))
-            Text(label, style = MaterialTheme.typography.bodyLarge)
+private fun TileCard(
+    icon: ImageVector, tint: Color, title: String,
+    trailing: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
+        Column(Modifier.padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(48.dp)) {
+                Box(Modifier.size(36.dp).clip(CircleShape).background(tint.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+                    Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+                }
+                Spacer(Modifier.width(12.dp))
+                Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                trailing?.invoke()
+            }
+            Spacer(Modifier.height(8.dp))
+            Column(Modifier.padding(end = 4.dp)) { content() }
         }
-        Text("$value", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** Round tinted pill button with an icon and a short label. */
+@Composable
+private fun ActionButton(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
+    Surface(onClick = onClick, shape = CircleShape, color = tint.copy(alpha = 0.18f)) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge, color = tint, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+/** Tappable diaper counter: tap to log one. */
+@Composable
+private fun DiaperTile(label: String, value: Int, color: Color, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
+    Surface(onClick = onClick, modifier = modifier, shape = RoundedCornerShape(20.dp), color = color.copy(alpha = 0.12f)) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = color, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("$value", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+            }
+            Icon(Icons.Filled.Add, null, tint = color)
+        }
     }
 }
 

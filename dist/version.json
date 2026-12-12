@@ -1,6 +1,6 @@
 {
-  "versionCode": 9,
-  "versionName": "3.6",
+  "versionCode": 10,
+  "versionName": "3.7",
   "apk": "https://github.com/ftiglobalgit/baby-milk-tracker/raw/main/dist/BabyMilkTracker.apk",
-  "notes": "Nút \"Ngủ lúc này\" đánh dấu giờ ngủ, hiện lần ngủ cuối. Bỏ giờ ngủ khỏi tab Theo tháng."
+  "notes": "Giao diện mới cho thẻ Pha sữa, Ngủ, Bỉm. Kéo xuống để đồng bộ. Sửa lỗi \"was cancelled\" khi đồng bộ."
 }

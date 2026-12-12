@@ -179,8 +179,12 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
     private var syncJob: Job? = null
 
     /** Waits a moment so several quick edits go out in one request. */
+    private var syncAgain = false
+
     private fun syncSoon() {
         if (!settings.configured) return
+        // Never cancel a sync that is talking to Google: run another one right after it instead.
+        if (sync.value.running) { syncAgain = true; return }
         syncJob?.cancel()
         syncJob = viewModelScope.launch { delay(1_500); runSync() }
     }
@@ -193,8 +197,11 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun runSync() {
         sync.value = sync.value.copy(running = true, error = null)
-        val err = try { sheetSync.sync(); null } catch (e: Exception) { e.message ?: e.toString() }
+        val err = try { sheetSync.sync(); null }
+            catch (e: kotlinx.coroutines.CancellationException) { sync.value = sync.value.copy(running = false); throw e }
+            catch (e: Exception) { e.message ?: e.toString() }
         sync.value = SyncState(settings.configured, running = false, lastSync = settings.lastSync, error = err)
+        if (syncAgain) { syncAgain = false; syncSoon() }
     }
 
     fun saveSyncSettings(url: String, key: String) {

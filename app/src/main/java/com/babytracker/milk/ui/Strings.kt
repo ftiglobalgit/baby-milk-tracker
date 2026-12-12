@@ -22,6 +22,7 @@ interface Strings {
     val sleep: String; fun sleepTotal(minutes: Int): String
     val fellAsleep: String; val wokeUp: String; val addSleep: String
     fun sleepingSince(time: String): String
+    fun ago(d: String): String
     val markSleep: String; fun lastSleep(time: String, ago: String): String; val noSleepYet: String
     val log: String; val nothingLogged: String; val addFeeding: String
     fun mlMilk(ml: Int, approx: Boolean = false): String
@@ -80,13 +81,14 @@ object En : Strings {
     override fun sleepTotal(minutes: Int) = "${durationText(minutes)} asleep"
     override val fellAsleep = "Fell asleep now"; override val wokeUp = "Woke up now"; override val addSleep = "+ Add sleep"
     override fun sleepingSince(time: String) = "Sleeping since $time"
+    override fun ago(d: String) = "$d ago"
     override val markSleep = "Asleep now"; override fun lastSleep(time: String, ago: String) = "Last sleep: $time ($ago ago)"
     override val noSleepYet = "No sleep marked yet."
     override val log = "Log"; override val nothingLogged = "Nothing logged yet. Tap \"Add feeding\" to log milk."
     override val addFeeding = "Add feeding"
     override fun mlMilk(ml: Int, approx: Boolean) = (if (approx) "about " else "") + "$ml ml milk"
     override val approxLabel = "About (not exact)"; override val overPeriod = "Over a period"; override val until = "Until"
-    override val prep = "Milk prepared"; override val preparedNow = "Prepared now"; override val addPrep = "+ Add time"
+    override val prep = "Milk prepared"; override val preparedNow = "Just made"; override val addPrep = "+ Add time"
     override val logPrep = "Log milk prep"; override val editPrep = "Edit milk prep"; override val prepEntry = "Milk prepared"
     override fun prepAt(t: String) = "Prepared at $t"
     override fun touchedAt(t: String) = "Baby started drinking at $t"
@@ -172,13 +174,14 @@ object Vi : Strings {
     override fun sleepTotal(minutes: Int) = "Ngủ ${durationText(minutes)}"
     override val fellAsleep = "Bắt đầu ngủ"; override val wokeUp = "Đã dậy"; override val addSleep = "+ Thêm giấc ngủ"
     override fun sleepingSince(time: String) = "Đang ngủ từ $time"
+    override fun ago(d: String) = "cách đây $d"
     override val markSleep = "Ngủ lúc này"; override fun lastSleep(time: String, ago: String) = "Lần ngủ cuối: $time (cách đây $ago)"
     override val noSleepYet = "Chưa đánh dấu lần ngủ nào."
     override val log = "Nhật ký"; override val nothingLogged = "Chưa có gì. Bấm \"Thêm cữ ăn\" để ghi sữa."
     override val addFeeding = "Thêm cữ ăn"
     override fun mlMilk(ml: Int, approx: Boolean) = (if (approx) "khoảng " else "") + "$ml ml sữa"
     override val approxLabel = "Khoảng (không chính xác)"; override val overPeriod = "Trong một khoảng thời gian"; override val until = "Đến"
-    override val prep = "Pha sữa"; override val preparedNow = "Vừa pha sữa"; override val addPrep = "+ Thêm giờ pha"
+    override val prep = "Pha sữa"; override val preparedNow = "Vừa pha"; override val addPrep = "+ Thêm giờ pha"
     override val logPrep = "Ghi giờ pha sữa"; override val editPrep = "Sửa giờ pha sữa"; override val prepEntry = "Pha sữa"
     override fun prepAt(t: String) = "Pha lúc $t"
     override fun touchedAt(t: String) = "Bé bắt đầu ăn lúc $t"
