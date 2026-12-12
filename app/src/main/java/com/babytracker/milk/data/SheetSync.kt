@@ -1,0 +1,191 @@
+package com.babytracker.milk.data
+
+import android.content.Context
+import androidx.room.withTransaction
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+/** One row of the "Data" sheet, as sent to and returned by the Apps Script. */
+data class SheetRow(
+    val uid: String,
+    val date: String, // yyyy-MM-dd
+    val time: String, // HH:mm
+    val type: String, // sữa / ti mẹ / bỉm tè / bỉm ị / bỉm tè + ị
+    val ml: Int,
+    val updated: Long,
+) {
+    fun toJson() = JSONObject()
+        .put("uid", uid).put("date", date).put("time", time)
+        .put("type", type).put("ml", ml).put("updated", updated)
+
+    companion object {
+        fun fromJson(o: JSONObject) = SheetRow(
+            uid = o.optString("uid"),
+            date = o.optString("date"),
+            time = o.optString("time", "12:00"),
+            type = o.optString("type"),
+            ml = o.optInt("ml", 0),
+            updated = o.optLong("updated", 0),
+        )
+    }
+}
+
+/** Converts between app entries and sheet rows. Pure, so it is unit tested. */
+object SheetMapper {
+    const val BOTTLE = "sữa"
+    const val BREAST = "ti mẹ"
+    const val PEE = "bỉm tè"
+    const val POOP = "bỉm ị"
+    const val BOTH = "bỉm tè + ị"
+
+    private val hhmm = DateTimeFormatter.ofPattern("HH:mm")
+
+    private fun dateTime(ts: Long, zone: ZoneId) = Instant.ofEpochMilli(ts).atZone(zone)
+
+    fun row(f: Feeding, zone: ZoneId): SheetRow {
+        val dt = dateTime(f.timestamp, zone)
+        return SheetRow(f.uid, dt.toLocalDate().toString(), dt.format(hhmm),
+            if (f.breast) BREAST else BOTTLE, if (f.breast) 0 else f.amountMl, f.updatedAt)
+    }
+
+    fun row(d: Diaper, zone: ZoneId): SheetRow {
+        val dt = dateTime(d.timestamp, zone)
+        val type = when (d.type) { DiaperType.PEE -> PEE; DiaperType.POOP -> POOP; DiaperType.BOTH -> BOTH }
+        return SheetRow(d.uid, dt.toLocalDate().toString(), dt.format(hhmm), type, 0, d.updatedAt)
+    }
+
+    sealed interface Parsed
+    data class AsFeeding(val f: Feeding) : Parsed
+    data class AsDiaper(val d: Diaper) : Parsed
+
+    /** Reads a sheet row (possibly typed by hand). Returns null if it can't be understood. */
+    fun parse(r: SheetRow, zone: ZoneId): Parsed? {
+        val date = runCatching { LocalDate.parse(r.date) }.getOrNull() ?: return null
+        val time = parseTime(r.time) ?: LocalTime.NOON
+        val ts = date.atTime(time).atZone(zone).toInstant().toEpochMilli()
+        val s = KeepParser.simplify(r.type)
+        val breast = Regex("""\bti\s*me\b""").containsMatchIn(s)
+        val pee = Regex("""\bte\b""").containsMatchIn(s)
+        val poop = Regex("""\b(i|ia|cut|phan)\b""").containsMatchIn(s)
+        return when {
+            breast -> AsFeeding(Feeding(timestamp = ts, amountMl = 0, breast = true, uid = r.uid, updatedAt = r.updated, dirty = false))
+            pee || poop -> AsDiaper(Diaper(timestamp = ts,
+                type = if (pee && poop) DiaperType.BOTH else if (poop) DiaperType.POOP else DiaperType.PEE,
+                uid = r.uid, updatedAt = r.updated, dirty = false))
+            r.ml > 0 -> AsFeeding(Feeding(timestamp = ts, amountMl = r.ml, uid = r.uid, updatedAt = r.updated, dirty = false))
+            else -> null
+        }
+    }
+
+    private fun parseTime(s: String): LocalTime? {
+        val m = Regex("""^(\d{1,2})\s*[:h]\s*(\d{0,2})""").find(s.trim().lowercase()) ?: return null
+        val h = m.groupValues[1].toInt(); val min = m.groupValues[2].ifEmpty { "0" }.toInt()
+        return if (h in 0..23 && min in 0..59) LocalTime.of(h, min) else null
+    }
+}
+
+class SyncSettings(context: Context) {
+    private val prefs = context.getSharedPreferences("sync", Context.MODE_PRIVATE)
+    var url: String
+        get() = prefs.getString("url", "") ?: ""
+        set(v) = prefs.edit().putString("url", v.trim()).apply()
+    var key: String
+        get() = prefs.getString("key", "") ?: ""
+        set(v) = prefs.edit().putString("key", v.trim()).apply()
+    var lastSync: Long
+        get() = prefs.getLong("lastSync", 0)
+        set(v) = prefs.edit().putLong("lastSync", v).apply()
+    val configured get() = url.startsWith("https://") && key.isNotEmpty()
+}
+
+class SyncException(message: String) : Exception(message)
+
+/**
+ * Two-way sync with the Google Sheet:
+ * 1. send local changes (new, edited, deleted entries),
+ * 2. the script returns every row in the sheet,
+ * 3. the phone mirrors that list (keeping any change made while the request was running).
+ */
+class SheetSync(private val db: AppDatabase, private val settings: SyncSettings) {
+
+    suspend fun sync(zone: ZoneId = ZoneId.systemDefault()): Int = withContext(Dispatchers.IO) {
+        if (!settings.configured) throw SyncException("Google Sheet is not set up")
+        val fDao = db.feedingDao(); val dDao = db.diaperDao()
+        val dirtyF = fDao.dirty(); val dirtyD = dDao.dirty()
+
+        val upserts = JSONArray(); val deletes = JSONArray()
+        dirtyF.forEach { if (it.deleted) deletes.put(it.uid) else upserts.put(SheetMapper.row(it, zone).toJson()) }
+        dirtyD.forEach { if (it.deleted) deletes.put(it.uid) else upserts.put(SheetMapper.row(it, zone).toJson()) }
+        val body = JSONObject().put("key", settings.key).put("upserts", upserts).put("deletes", deletes)
+
+        val response = post(settings.url, body.toString())
+        val json = runCatching { JSONObject(response) }.getOrElse {
+            throw SyncException("Unexpected reply. Check the URL and that the script is deployed with access \"Anyone\".")
+        }
+        if (!json.optBoolean("ok")) throw SyncException("Sheet said: " + json.optString("error", "error"))
+        val rows = json.getJSONArray("rows").let { a -> (0 until a.length()).map { SheetRow.fromJson(a.getJSONObject(it)) } }
+
+        db.withTransaction {
+            val sentF = dirtyF.associateBy { it.uid }; val sentD = dirtyD.associateBy { it.uid }
+            val localF = fDao.all().associateBy { it.uid }; val localD = dDao.all().associateBy { it.uid }
+            // A row is "still dirty" if it changed again after we read it for sending.
+            fun keepF(f: Feeding?) = f != null && f.dirty && sentF[f.uid]?.updatedAt != f.updatedAt
+            fun keepD(d: Diaper?) = d != null && d.dirty && sentD[d.uid]?.updatedAt != d.updatedAt
+
+            val serverUids = HashSet<String>()
+            for (r in rows) {
+                serverUids += r.uid
+                when (val p = SheetMapper.parse(r, zone)) {
+                    is SheetMapper.AsFeeding -> {
+                        val local = localF[r.uid]
+                        if (!keepF(local)) fDao.upsert(p.f.copy(id = local?.id ?: 0))
+                    }
+                    is SheetMapper.AsDiaper -> {
+                        val local = localD[r.uid]
+                        if (!keepD(local)) dDao.upsert(p.d.copy(id = local?.id ?: 0))
+                    }
+                    null -> Unit
+                }
+            }
+            // Anything not in the sheet was deleted there (or our delete went through).
+            localF.values.filter { it.uid !in serverUids && !keepF(it) && (it.uid in sentF || !it.dirty) }
+                .forEach { fDao.hardDelete(it.id) }
+            localD.values.filter { it.uid !in serverUids && !keepD(it) && (it.uid in sentD || !it.dirty) }
+                .forEach { dDao.hardDelete(it.id) }
+        }
+        settings.lastSync = System.currentTimeMillis()
+        rows.size
+    }
+
+    private fun post(url: String, body: String): String {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            instanceFollowRedirects = true // Apps Script answers with a redirect to the result
+            connectTimeout = 20_000
+            readTimeout = 60_000
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        }
+        try {
+            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+            if (code !in 200..299) throw SyncException("Sheet returned HTTP $code")
+            return text
+        } catch (e: java.io.IOException) {
+            throw SyncException("No connection to Google (${e.javaClass.simpleName})")
+        } finally {
+            conn.disconnect()
+        }
+    }
+}

@@ -6,9 +6,12 @@ A simple, offline Android app for parents to track how much milk a baby drinks e
 
 - **Log feedings**: time + amount in ml (quick buttons for 30, 60, 90, 120, 150, 180 ml). Tap an entry to edit or delete it.
 - **Daily total**: each day runs from 00:00 to 24:00 (phone's local time). Browse previous days with the arrows.
+- **Breastfeeding**: log "ti mẹ" feedings (no ml).
 - **Diaper counter**: log Pee, Poop, or Both (Both counts once for each). Daily pee and poop counts are shown separately.
+- **Google Sheet sync** (optional): share the log between phones through your own Google Sheet, one tab per month (`12_2026`), with daily totals, a Keep-style note per day and a chart. Setup: [docs/google-sheet-setup.md](docs/google-sheet-setup.md).
+- **Import from Google Keep**: send a Keep note to the app (or paste it) to import old entries like `2h40 20ml + bỉm tè`.
 - **Progress charts**: bar chart of ml per day for the last 7, 14, 30 or 90 days, with the average line, and a pee/poop chart per day.
-- **Offline-first**: all data is stored on the phone (Room / SQLite). No account, no internet.
+- **Offline-first**: all data is stored on the phone (Room / SQLite) and works without internet; sync catches up when online.
 
 ## Tech
 
@@ -41,6 +44,8 @@ The release build is signed with the local debug key so it installs directly. To
 
 ```
 app/src/main/java/com/babytracker/milk/
-  data/       Room entities, DAOs, database, daily aggregation (00:00 to 24:00)
+  data/       Room entities, DAOs, database, daily aggregation (00:00 to 24:00),
+              Keep note parser, Google Sheet sync
+apps-script/Code.gs   script to paste into the Google Sheet (see docs/google-sheet-setup.md)
   ui/         Compose screens: Day view, Progress charts, dialogs, ViewModel
 ```

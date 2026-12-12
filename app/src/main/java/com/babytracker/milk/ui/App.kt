@@ -3,6 +3,7 @@ package com.babytracker.milk.ui
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.Icon
@@ -14,26 +15,35 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 val PeeColor = Color(0xFFE0A800)
 val PoopColor = Color(0xFF8D6E63)
 
 @Composable
-fun App(vm: TrackerViewModel = viewModel()) {
+fun App(vm: TrackerViewModel) {
     val colors = if (isSystemInDarkTheme()) {
         darkColorScheme(primary = Color(0xFF9EC2FF), secondary = Color(0xFFFFB4A1))
     } else {
         lightColorScheme(primary = Color(0xFF3A6FC4), secondary = Color(0xFFD9694E))
     }
+    // Pull the latest data from the Sheet every time the app comes to the front.
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { vm.syncNow() }
+
     MaterialTheme(colorScheme = colors) {
         var tab by rememberSaveable { mutableIntStateOf(0) }
+        val shared by vm.sharedText.collectAsStateWithLifecycle()
+        LaunchedEffect(shared) { if (shared != null) tab = 2 }
+
         Scaffold(
             bottomBar = {
                 NavigationBar {
@@ -45,13 +55,18 @@ fun App(vm: TrackerViewModel = viewModel()) {
                         selected = tab == 1, onClick = { tab = 1 },
                         icon = { Icon(Icons.Filled.ShowChart, null) }, label = { Text("Progress") },
                     )
+                    NavigationBarItem(
+                        selected = tab == 2, onClick = { tab = 2 },
+                        icon = { Icon(Icons.Filled.Settings, null) }, label = { Text("Settings") },
+                    )
                 }
             },
         ) { padding ->
             val m = Modifier.padding(padding)
             when (tab) {
                 0 -> DayScreen(vm, m)
-                else -> ProgressScreen(vm, m)
+                1 -> ProgressScreen(vm, m)
+                else -> SettingsScreen(vm, m)
             }
         }
     }

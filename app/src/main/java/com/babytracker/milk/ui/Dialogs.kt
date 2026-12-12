@@ -46,15 +46,20 @@ fun FeedingDialog(
 ) {
     var amountText by remember { mutableStateOf(if (initial.amountMl > 0) initial.amountMl.toString() else "") }
     var timestamp by remember { mutableLongStateOf(initial.timestamp) }
+    var breast by remember { mutableStateOf(initial.breast) }
     val amount = amountText.toIntOrNull()
-    val valid = amount != null && amount in 1..2000
+    val valid = breast || (amount != null && amount in 1..2000)
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial.id == 0L) "Add feeding" else "Edit feeding") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = !breast, onClick = { breast = false }, label = { Text("Bottle") })
+                    FilterChip(selected = breast, onClick = { breast = true }, label = { Text("Breast (ti mẹ)") })
+                }
+                if (!breast) OutlinedTextField(
                     value = amountText,
                     onValueChange = { v -> amountText = v.filter { it.isDigit() }.take(4) },
                     label = { Text("Amount (ml)") },
@@ -63,7 +68,7 @@ fun FeedingDialog(
                     isError = amountText.isNotEmpty() && !valid,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (!breast) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     quickAmounts.forEach { a ->
                         AssistChip(onClick = { amountText = a.toString() }, label = { Text("$a") })
                     }
@@ -73,7 +78,7 @@ fun FeedingDialog(
         },
         confirmButton = {
             TextButton(enabled = valid, onClick = {
-                onSave(initial.copy(timestamp = timestamp, amountMl = amount!!))
+                onSave(initial.copy(timestamp = timestamp, breast = breast, amountMl = if (breast) 0 else amount!!))
             }) { Text("Save") }
         },
         dismissButton = {

@@ -1,0 +1,144 @@
+package com.babytracker.milk.data
+
+import java.text.Normalizer
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+
+/**
+ * Parses baby-log notes written in Google Keep style, for example:
+ *
+ * ```
+ * 1/12
+ * 2h40 20ml + bỉm tè
+ * 6h30-7h30 80ml + bỉm tè + bỉm ị
+ * 20h30 40ml + ti mẹ
+ * ```
+ *
+ * - A line like `1/12` or `20/08/2026` starts a new day.
+ * - A line starting with a time (`2h40`, `3h`, `00h:`, `6h30-7h30`) is an entry at that time.
+ * - The first number after the time is the bottle amount in ml (`ml` is optional).
+ * - "ti mẹ" = breastfeeding, "tè" = pee diaper, "ị"/"cứt"/"phân" = poop diaper.
+ * - A line that is just a number (`130`) is a bottle feeding with no time; it is placed at 12:00.
+ * - Anything else is reported as skipped so the parent can check it.
+ */
+object KeepParser {
+
+    data class Result(
+        val feedings: List<Feeding>,
+        val diapers: List<Diaper>,
+        val skipped: List<String>,
+        val untimed: Int,
+    )
+
+    private val dateRe = Regex("""^(\d{1,2})\s*/\s*(\d{1,2})(?:\s*/\s*(\d{2,4}))?$""")
+    private val timeRe = Regex("""^(\d{1,2})\s*h(\d{1,2})?(?:\s*-\s*\d{1,2}\s*h\s*\d{0,2})?\s*:?\s*(.*)$""")
+    private val amountRe = Regex("""^(\d{1,4})\s*(ml)?\b""")
+    private val bareNumberRe = Regex("""^(\d{1,4})\s*(ml)?$""")
+
+    private val peeRe = Regex("""\bte\b""")
+    private val poopRe = Regex("""\b(i|ia|cut|phan)\b""")
+    private val breastRe = Regex("""\bti\s*me\b""")
+
+    /** Lowercase, remove Vietnamese accents (đ -> d) so "bỉm tè" and "bim te" both match. */
+    fun simplify(s: String): String =
+        Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}+"), "")
+            .replace('đ', 'd')
+
+    fun parse(text: String, zone: ZoneId, today: LocalDate = LocalDate.now(zone)): Result {
+        val feedings = mutableListOf<Feeding>()
+        val diapers = mutableListOf<Diaper>()
+        val skipped = mutableListOf<String>()
+        var untimed = 0
+        var day: LocalDate? = null
+        var untimedInDay = 0
+
+        fun ts(date: LocalDate, time: LocalTime) = date.atTime(time).atZone(zone).toInstant().toEpochMilli()
+
+        for (raw in text.lines()) {
+            val line = Normalizer.normalize(raw, Normalizer.Form.NFC).trim().trimEnd('.', '…').trim()
+            if (line.isEmpty()) continue
+
+            val dm = dateRe.matchEntire(line)
+            if (dm != null) {
+                val d = dm.groupValues[1].toInt()
+                val mo = dm.groupValues[2].toInt()
+                val yText = dm.groupValues[3]
+                val parsed = runCatching {
+                    if (yText.isNotEmpty()) {
+                        val y = yText.toInt().let { if (it < 100) 2000 + it else it }
+                        LocalDate.of(y, mo, d)
+                    } else {
+                        // No year: use this year, or last year if that would be in the future.
+                        val thisYear = LocalDate.of(today.year, mo, d)
+                        if (thisYear.isAfter(today)) thisYear.minusYears(1) else thisYear
+                    }
+                }.getOrNull()
+                if (parsed != null) {
+                    day = parsed
+                    untimedInDay = 0
+                } else {
+                    skipped += raw.trim()
+                }
+                continue
+            }
+
+            val currentDay = day
+            if (currentDay == null) {
+                // Title lines such as "Bo ăn tháng 12" before the first date.
+                skipped += raw.trim()
+                continue
+            }
+
+            val tm = timeRe.matchEntire(line)
+            if (tm != null) {
+                val h = tm.groupValues[1].toInt()
+                val min = tm.groupValues[2].ifEmpty { "0" }.toInt()
+                if (h > 23 || min > 59) { skipped += raw.trim(); continue }
+                val rest = tm.groupValues[3]
+                val simple = simplify(rest)
+                val at = ts(currentDay, LocalTime.of(h, min))
+
+                val amount = amountRe.find(rest.trim())?.groupValues?.get(1)?.toInt()
+                val breast = breastRe.containsMatchIn(simple)
+                val pee = peeRe.containsMatchIn(simple)
+                val poop = poopRe.containsMatchIn(simple)
+
+                var used = false
+                if (amount != null && amount > 0) {
+                    feedings += Feeding(timestamp = at, amountMl = amount); used = true
+                }
+                if (breast) {
+                    feedings += Feeding(timestamp = at, amountMl = 0, breast = true); used = true
+                }
+                if (pee || poop) {
+                    val type = when {
+                        pee && poop -> DiaperType.BOTH
+                        poop -> DiaperType.POOP
+                        else -> DiaperType.PEE
+                    }
+                    diapers += Diaper(timestamp = at, type = type); used = true
+                }
+                if (!used) skipped += raw.trim()
+                continue
+            }
+
+            val bare = bareNumberRe.matchEntire(line)
+            if (bare != null) {
+                val amount = bare.groupValues[1].toInt()
+                if (amount > 0) {
+                    // Keep the order of untimed feedings: 12:00, 12:01, ...
+                    val at = ts(currentDay, LocalTime.NOON.plusMinutes(untimedInDay.toLong()))
+                    feedings += Feeding(timestamp = at, amountMl = amount)
+                    untimedInDay++
+                    untimed++
+                }
+                continue
+            }
+
+            skipped += raw.trim()
+        }
+        return Result(feedings, diapers, skipped, untimed)
+    }
+}

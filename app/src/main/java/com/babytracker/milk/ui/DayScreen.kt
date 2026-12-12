@@ -70,6 +70,7 @@ fun DiaperType.label() = when (this) {
 @Composable
 fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
     val day by vm.day.collectAsStateWithLifecycle()
+    val sync by vm.sync.collectAsStateWithLifecycle()
     val isToday = day.date == LocalDate.now()
 
     // null = closed; Feeding with id 0 = new
@@ -103,6 +104,7 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next day")
                     }
                 }
+                SyncLine(sync, onSync = vm::syncNow)
             }
             item {
                 Card(Modifier.fillMaxWidth()) {
@@ -111,7 +113,9 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
                             style = MaterialTheme.typography.labelLarge)
                         Text("${day.totalMl} ml", style = MaterialTheme.typography.displayMedium,
                             fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                        Text("${day.feedings.size} feeding" + if (day.feedings.size == 1) "" else "s",
+                        Text(
+                            "${day.bottles} bottle" + (if (day.bottles == 1) "" else "s") +
+                                if (day.breastfeeds > 0) ", ${day.breastfeeds} breastfeed" + (if (day.breastfeeds == 1) "" else "s") else "",
                             style = MaterialTheme.typography.bodyMedium)
                     }
                 }
@@ -152,7 +156,7 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
                 when (e) {
                     is FeedEntry -> EntryRow(
                         time = formatTime(e.timestamp),
-                        title = "${e.f.amountMl} ml milk",
+                        title = if (e.f.breast) "Breastfeed (ti mẹ)" else "${e.f.amountMl} ml milk",
                         dot = MaterialTheme.colorScheme.primary,
                         icon = { Icon(Icons.Filled.LocalDrink, null, tint = MaterialTheme.colorScheme.primary) },
                         onClick = { editFeeding = e.f },
@@ -224,5 +228,23 @@ private fun EntryRow(time: String, title: String, dot: Color, icon: @Composable 
         icon()
         Spacer(Modifier.width(12.dp))
         Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun SyncLine(sync: SyncState, onSync: () -> Unit) {
+    if (!sync.configured) return
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center) {
+        val text = when {
+            sync.running -> "Syncing with Google Sheet..."
+            sync.error != null -> "Not synced: ${sync.error}"
+            sync.lastSync > 0 -> "Synced at ${formatTime(sync.lastSync)}"
+            else -> "Not synced yet"
+        }
+        Text(text, style = MaterialTheme.typography.bodySmall,
+            color = if (sync.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f, fill = false))
+        if (!sync.running) TextButton(onClick = onSync) { Text("Sync") }
     }
 }
