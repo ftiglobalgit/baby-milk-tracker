@@ -132,9 +132,9 @@
 <div id="modal" class="modal hidden"><div class="sheet" id="sheet"></div></div>
 
 <script>
-var WEB_VERSION = '4.0.6';
+var WEB_VERSION = '4.0.7';
 var PAGE_SRC = '__PAGE_SRC__'; // where the server got this page: GitHub or built-in (reason)
-var NEEDS_API = 4; // raw daily chart API
+var NEEDS_API = 5; // cached chart API and normalized monthly periods
 var EXEC_URL = '__EXEC_URL__'; // filled in by the script when the page is served
 // Storage can be blocked in some embedded/private browsers: fall back to memory.
 var store = (function(){ var mem={}; try { localStorage.setItem('bmt_t','1'); localStorage.removeItem('bmt_t'); return localStorage; }
@@ -400,11 +400,15 @@ function renderMonthlyRange(monthCount){
   call('api_chart',[S.key,first,today,true],function(res){
     if(request!==chartRequest)return;
     if(!res||!res.ok){progressLoadError(res);return;}
-    var months=(res.monthly||[]).filter(function(m){return m.month>=first.slice(0,7)&&m.month<=today.slice(0,7);});
-    while(months.length>monthCount)months.shift();
+    var monthMap={};
+    (res.monthly||[]).forEach(function(m){if(m.month)monthMap[m.month]=m;});
+    var months=[];
+    for(var i=0;i<monthCount;i++){
+      var d=new Date(+p[0],+p[1]-monthCount+i,1),key=d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2);
+      months.push(monthMap[key]||{month:key,ml:0,mlN:0,pee:0,poop:0,dN:0});
+    }
     var lab=function(x){var q=x.split('-');return (+q[1])+'/'+q[0].slice(2);};
     var ten=function(v){return v%10?(v/10).toFixed(1):String(v/10);};
-    if(!months.length){$('sMilk').textContent=L.noMonth;$('sDiaper').textContent=L.noMonth;return;}
     var c=months[months.length-1],cn=lab(c.month+'-01'),ds=months.map(function(m){return m.month+'-01';});
     $('sMilk').textContent=L.monthNote(cn,c.ml+' ml',c.mlN);
     $('chMilk').innerHTML=chart(ds,[months.map(function(m){return m.ml;})],['var(--p)'],0,function(v){return v;},lab,true);
@@ -443,7 +447,7 @@ function chart(days, series, colors, avg, fmt, lab, showAll){
   max = max<=0?4:Math.ceil(max/4/ (max>100?50:max>20?5:1))*4*(max>100?50:max>20?5:1);
   var slot=cw/days.length, gw=slot*0.7, bw=gw/series.length, out='<svg viewBox="0 0 '+W+' '+H+'" width="100%">';
   for (var g=0; g<=4; g++){ var y=Tp+ch-ch*g/4; out+='<line x1="'+L+'" x2="'+W+'" y1="'+y+'" y2="'+y+'" stroke="var(--line)"/><text x="'+(L-4)+'" y="'+(y+3)+'" text-anchor="end">'+fmt(Math.round(max*g/4))+'</text>'; }
-  var every=Math.max(1,Math.ceil(days.length/7));
+  var every=showAll?1:Math.max(1,Math.ceil(days.length/7));
   days.forEach(function(d,i){
     var x0=L+slot*i+(slot-gw)/2;
     series.forEach(function(s,j){ var v=s[i]; if(!v) return; var h=ch*v/max;
