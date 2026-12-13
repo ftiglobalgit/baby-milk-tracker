@@ -125,7 +125,9 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
 
     // Pull down to sync with the Google Sheet.
     PullToRefreshBox(
-        isRefreshing = sync.running,
+        // Keep pull-to-refresh gesture, but hide the Material refresh spinner.
+        // SyncLine already displays the textual syncing status at the top.
+        isRefreshing = false,
         onRefresh = vm::syncNow,
         modifier = modifier.fillMaxSize(),
     ) {
