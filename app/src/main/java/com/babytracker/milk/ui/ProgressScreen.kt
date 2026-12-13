@@ -49,7 +49,9 @@ private val shortDate = DateTimeFormatter.ofPattern("d/M")
 @Composable
 fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
     val t = LocalStrings.current
-    val stats by vm.history.collectAsStateWithLifecycle()
+    val localStats by vm.history.collectAsStateWithLifecycle()
+    val remoteStats by vm.chartHistory.collectAsStateWithLifecycle()
+    val stats = remoteStats ?: localStats
     val range by vm.chartDays.collectAsStateWithLifecycle()
 
     val loggedDays = stats.filter { it.feedings > 0 }
