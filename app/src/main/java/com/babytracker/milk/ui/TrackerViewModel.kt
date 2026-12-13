@@ -72,7 +72,7 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
     val selectedDate = MutableStateFlow(LocalDate.now())
     val chartDays = MutableStateFlow(7)
     val chartHistory = MutableStateFlow<List<DayStat>?>(null)
-    companion object { const val YEAR = 0 }
+    companion object { const val YEAR = 0; const val TWO_YEARS = -1 }
     init {
         viewModelScope.launch { selectedDate.drop(1).distinctUntilChanged().collect { syncNow(it) } }
         viewModelScope.launch { chartDays.collect { loadChartHistory(it) } }
@@ -113,11 +113,12 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
 
     val history: StateFlow<List<DayStat>> = chartDays.flatMapLatest { days ->
         val toDate = LocalDate.now()
-        // 30 = one rolling calendar month; 90 = three calendar months; YEAR = twelve calendar months.
+        // 30 = current calendar month; 90 = current and previous two months; YEAR = current calendar year; TWO_YEARS = current and previous year.
         val fromDate = when (days) {
-            YEAR -> toDate.withDayOfMonth(1).minusMonths(11)
+            TWO_YEARS -> toDate.withDayOfMonth(1).withMonth(1).minusYears(1)
+            YEAR -> toDate.withDayOfMonth(1).withMonth(1)
             90 -> toDate.withDayOfMonth(1).minusMonths(2)
-            30 -> toDate.minusMonths(1)
+            30 -> toDate.withDayOfMonth(1)
             else -> toDate.minusDays(days - 1L)
         }
         val from = startOfDay(fromDate, zone)
@@ -133,14 +134,15 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val today = LocalDate.now()
             val from = when (days) {
-                YEAR -> today.withDayOfMonth(1).minusMonths(11)
+                TWO_YEARS -> today.withDayOfMonth(1).withMonth(1).minusYears(1)
+                YEAR -> today.withDayOfMonth(1).withMonth(1)
                 90 -> today.withDayOfMonth(1).minusMonths(2)
-                30 -> today.minusMonths(1)
+                30 -> today.withDayOfMonth(1)
                 else -> today.minusDays(days - 1L)
             }
             runCatching {
                 val data = sheetSync.chartData(from, today, zone)
-                if (days == 90 || days == YEAR) data.monthly.filter { !it.date.isBefore(from) && !it.date.isAfter(today) }
+                if (days == 90 || days == YEAR || days == TWO_YEARS) data.monthly.filter { !it.date.isBefore(from) && !it.date.isAfter(today) }
                 else data.daily
             }.onSuccess { chartHistory.value = it }
         }
