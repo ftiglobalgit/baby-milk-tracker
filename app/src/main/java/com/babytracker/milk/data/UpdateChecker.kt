@@ -10,8 +10,9 @@ import java.net.URL
 data class UpdateInfo(val versionCode: Long, val versionName: String, val apkUrl: String, val notes: String)
 
 object UpdateChecker {
+    // GitHub Contents API with raw media type avoids stale raw.githubusercontent.com CDN responses.
     const val VERSION_URL =
-        "https://raw.githubusercontent.com/ftiglobalgit/baby-milk-tracker/main/dist/version.json"
+        "https://api.github.com/repos/ftiglobalgit/baby-milk-tracker/contents/dist/version.json?ref=main"
 
     fun parse(json: String): UpdateInfo {
         val o = JSONObject(json)
@@ -19,9 +20,14 @@ object UpdateChecker {
     }
 
     suspend fun latest(): UpdateInfo = withContext(Dispatchers.IO) {
-        // Cache-buster so a just-published version shows up right away.
-        val conn = (URL("$VERSION_URL?t=${System.currentTimeMillis() / 60_000}").openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15_000; readTimeout = 15_000
+        // Cache-buster and no-cache headers prevent stale version metadata.
+        val conn = (URL("$VERSION_URL&t=${System.currentTimeMillis()}").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15_000
+            readTimeout = 15_000
+            setRequestProperty("Accept", "application/vnd.github.raw+json")
+            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+            setRequestProperty("Cache-Control", "no-cache")
+            setRequestProperty("Pragma", "no-cache")
         }
         try {
             if (conn.responseCode != 200) throw SyncException("HTTP ${conn.responseCode}")
