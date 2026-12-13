@@ -183,11 +183,13 @@ class SheetSync(private val db: AppDatabase, private val settings: SyncSettings)
         val fDao = db.feedingDao(); val dDao = db.diaperDao(); val sDao = db.sleepDao(); val pDao = db.prepDao()
         val from = date.atStartOfDay(zone).toInstant().toEpochMilli()
         val to = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        fun inDate(ts: Long) = Instant.ofEpochMilli(ts).atZone(zone).toLocalDate() == date
+        fun dateOf(ts: Long) = Instant.ofEpochMilli(ts).atZone(zone).toLocalDate()
+        fun inDate(ts: Long) = dateOf(ts) == date
+        fun inDayContext(ts: Long) = dateOf(ts) == date || dateOf(ts) == date.minusDays(1)
         val dirtyF = fDao.dirty().filter { inDate(it.timestamp) }
         val dirtyD = dDao.dirty().filter { inDate(it.timestamp) }
-        val dirtyS = sDao.dirty().filter { inDate(it.start) || (it.start < from && (it.end == null || it.end > from)) }
-        val dirtyP = pDao.dirty().filter { inDate(it.timestamp) }
+        val dirtyS = sDao.dirty().filter { inDayContext(it.start) }
+        val dirtyP = pDao.dirty().filter { inDayContext(it.timestamp) }
         val upserts = JSONArray(); val deletes = JSONArray()
         dirtyF.forEach { if (it.deleted) deletes.put(JSONObject().put("uid", it.uid).put("updated", it.updatedAt)) else upserts.put(SheetMapper.row(it, zone).toJson()) }
         dirtyD.forEach { if (it.deleted) deletes.put(JSONObject().put("uid", it.uid).put("updated", it.updatedAt)) else upserts.put(SheetMapper.row(it, zone).toJson()) }
@@ -241,9 +243,9 @@ class SheetSync(private val db: AppDatabase, private val settings: SyncSettings)
                 .forEach { fDao.hardDelete(it.id) }
             localD.values.filter { inDate(it.timestamp) && it.uid !in serverUids && !keepD(it) && (it.uid in sentD || !it.dirty) }
                 .forEach { dDao.hardDelete(it.id) }
-            localS.values.filter { (inDate(it.start) || it.uid in sentS) && it.start < to && (it.end == null || it.end > from) && it.uid !in serverUids && !keepS(it) && (it.uid in sentS || !it.dirty) }
+            localS.values.filter { inDayContext(it.start) && it.uid !in serverUids && !keepS(it) && (it.uid in sentS || !it.dirty) }
                 .forEach { sDao.hardDelete(it.id) }
-            localP.values.filter { inDate(it.timestamp) && it.uid !in serverUids && !keepP(it) && (it.uid in sentP || !it.dirty) }
+            localP.values.filter { inDayContext(it.timestamp) && it.uid !in serverUids && !keepP(it) && (it.uid in sentP || !it.dirty) }
                 .forEach { pDao.hardDelete(it.id) }
         }
         settings.setRevFor(date, json.optString("rev", ""))
