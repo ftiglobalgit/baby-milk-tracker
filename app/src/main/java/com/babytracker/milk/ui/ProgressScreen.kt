@@ -64,11 +64,13 @@ fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
     ) {
         Text(t.progress, style = MaterialTheme.typography.headlineSmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-            listOf(7, 14, 30, 90).forEach { d ->
+            listOf(7, 14).forEach { d ->
                 FilterChip(selected = range == d, onClick = { vm.chartDays.value = d }, label = { Text(t.days(d)) })
             }
-            FilterChip(selected = range == TrackerViewModel.MONTHLY, onClick = { vm.chartDays.value = TrackerViewModel.MONTHLY },
-                label = { Text(t.monthly) })
+            FilterChip(selected = range == 30, onClick = { vm.chartDays.value = 30 }, label = { Text(t.oneMonth) })
+            FilterChip(selected = range == 90, onClick = { vm.chartDays.value = 90 }, label = { Text(t.threeMonths) })
+            FilterChip(selected = range == TrackerViewModel.YEAR, onClick = { vm.chartDays.value = TrackerViewModel.YEAR },
+                label = { Text(t.oneYear) })
         }
         if (range == 90 || range == TrackerViewModel.MONTHLY) {
             MonthlyCharts(stats, preAggregated = remoteStats != null)
@@ -103,7 +105,14 @@ fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
                 }
                 val totPee = stats.sumOf { it.pee }
                 val totPoop = stats.sumOf { it.poop }
-                Text(t.diaperSummary(totPee, totPoop, range),
+                val periodLabel = when (range) {
+            7 -> t.days(7)
+            14 -> t.days(14)
+            30 -> t.oneMonth
+            90 -> t.threeMonths
+            else -> t.oneYear
+        }
+        Text(t.diaperSummary(totPee, totPoop, periodLabel),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(12.dp))
