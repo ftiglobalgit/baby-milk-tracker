@@ -16,6 +16,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
 
 jobs:
   test-and-build:
@@ -79,3 +80,15 @@ jobs:
             git commit -m "Publish Android app 4.0.3"
             git push
           fi
+
+  auto-merge:
+    if: github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main'
+    needs: test-and-build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Merge PR after successful tests and build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPOSITORY: ${{ github.repository }}
+        run: gh pr merge "$PR_NUMBER" --repo "$REPOSITORY" --squash --delete-branch
