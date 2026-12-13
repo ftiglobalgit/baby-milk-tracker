@@ -114,7 +114,11 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
     val history: StateFlow<List<DayStat>> = chartDays.flatMapLatest { days ->
         val toDate = LocalDate.now()
         // days == MONTHLY: the last 12 calendar months, averaged per month on the chart
-        val fromDate = if (days == MONTHLY) toDate.withDayOfMonth(1).minusMonths(11) else toDate.minusDays(days - 1L)
+        val fromDate = when (days) {
+            MONTHLY -> toDate.withDayOfMonth(1).minusMonths(11)
+            90 -> toDate.minusMonths(2).withDayOfMonth(1)
+            else -> toDate.minusDays(days - 1L)
+        }
         val from = startOfDay(fromDate, zone)
         val to = startOfDay(toDate.plusDays(1), zone)
         combine(feedingDao.between(from, to), diaperDao.between(from, to), sleepDao.overlapping(from, to)) { f, d, s ->
@@ -127,10 +131,15 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
         if (!settings.configured) return
         viewModelScope.launch {
             val today = LocalDate.now()
-            val from = if (days == MONTHLY) today.withDayOfMonth(1).minusMonths(11) else today.minusDays(days - 1L)
+            val from = when (days) {
+                MONTHLY -> today.withDayOfMonth(1).minusMonths(11)
+                90 -> today.minusMonths(2).withDayOfMonth(1)
+                else -> today.minusDays(days - 1L)
+            }
             runCatching {
                 val data = sheetSync.chartData(from, today, zone)
-                if (days == MONTHLY) data.monthly.filter { !it.date.isBefore(from) && !it.date.isAfter(today) } else data.daily
+                if (days == 90 || days == MONTHLY) data.monthly.filter { !it.date.isBefore(from) && !it.date.isAfter(today) }
+                else data.daily
             }.onSuccess { chartHistory.value = it }
         }
     }
