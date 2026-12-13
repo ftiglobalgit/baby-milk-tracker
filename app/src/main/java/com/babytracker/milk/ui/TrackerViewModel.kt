@@ -123,13 +123,14 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private fun loadChartHistory(days: Int) {
-        if (!settings.configured) { chartHistory.value = null; return }
+        chartHistory.value = null
+        if (!settings.configured) return
         viewModelScope.launch {
             val today = LocalDate.now()
             val from = if (days == MONTHLY) today.withDayOfMonth(1).minusMonths(11) else today.minusDays(days - 1L)
             runCatching {
                 val data = sheetSync.chartData(from, today, zone)
-                if (days == MONTHLY) data.monthly else data.daily
+                if (days == MONTHLY) data.monthly.filter { !it.date.isBefore(from) && !it.date.isAfter(today) } else data.daily
             }.onSuccess { chartHistory.value = it }
         }
     }
