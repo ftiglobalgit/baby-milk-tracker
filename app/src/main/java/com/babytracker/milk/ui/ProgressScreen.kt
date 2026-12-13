@@ -139,25 +139,6 @@ fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
             }
         }
 
-        val sleptDays = periodStats.filter { it.sleepMinutes > 0 }
-        val avgSleep = if (sleptDays.isEmpty()) 0 else sleptDays.sumOf { it.sleepMinutes } / sleptDays.size
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp)) {
-                Text(t.sleepPerDay, style = MaterialTheme.typography.titleMedium)
-                Text(t.sleepSummary(avgSleep, sleptDays.size), style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(12.dp))
-                BarChart(
-                    stats = chartStats,
-                    series = listOf(SleepColor to { s: DayStat -> s.sleepMinutes }),
-                    average = avgSleep.takeIf { it > 0 },
-                    showValues = stats.size <= 14,
-                    format = { m -> durationText(m) },
-                    axisFormat = { m -> if (m % 60 == 0) "${m / 60}h" else "%.1fh".format(m / 60f) },
-                    hours = true,
-                )
-            }
-        }
     }
 }
 
@@ -178,7 +159,7 @@ private fun tenths(v: Int) = if (v % 10 == 0) "${v / 10}" else "%.1f".format(v /
 @Composable
 private fun MonthlyCharts(months: List<DayStat>, preAggregated: Boolean, range: Int) {
     val t = LocalStrings.current
-    if (months.none { it.totalMl > 0 || it.pee > 0 || it.poop > 0 || it.sleepMinutes > 0 }) {
+    if (months.none { it.totalMl > 0 || it.pee > 0 || it.poop > 0 }) {
         Text(t.noMonthData, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
@@ -225,16 +206,6 @@ private fun MonthlyCharts(months: List<DayStat>, preAggregated: Boolean, range: 
             Spacer(Modifier.height(12.dp))
             BarChart(bars, listOf(PeeColor to { s: DayStat -> s.pee }, PoopColor to { s: DayStat -> s.poop }), null, true,
                 format = if (preAggregated) ({ it.toString() }) else ::tenths, xLabel = xLabel)
-        }
-    }
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
-            Text(t.sleepPerDay, style = MaterialTheme.typography.titleMedium)
-            note("$curName · ${durationText(cur.sleepMinutes)}")
-            Spacer(Modifier.height(12.dp))
-            BarChart(bars, listOf(SleepColor to { s: DayStat -> s.sleepMinutes }), null, true,
-                format = { durationText(it) }, axisFormat = { if (it % 60 == 0) "${it / 60}h" else "%.1fh".format(it / 60f) },
-                hours = true, xLabel = xLabel)
         }
     }
 }
