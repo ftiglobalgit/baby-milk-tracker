@@ -66,12 +66,16 @@ jobs:
         if: success() && github.ref == 'refs/heads/main'
         run: |
           cp app/build/outputs/apk/release/app-release.apk dist/BoSip.apk
-          cat > dist/version.json <<'EOF'
+          VERSION_CODE=$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+)$/\1/p' app/build.gradle.kts | head -n 1)
+          VERSION_NAME=$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)"$/\1/p' app/build.gradle.kts | head -n 1)
+          test -n "$VERSION_CODE"
+          test -n "$VERSION_NAME"
+          cat > dist/version.json <<EOF
           {
-            "versionCode": 14,
-            "versionName": "4.0.3",
+            "versionCode": $VERSION_CODE,
+            "versionName": "$VERSION_NAME",
             "apk": "https://github.com/ftiglobalgit/baby-milk-tracker/raw/main/dist/BoSip.apk",
-            "notes": "Cải thiện đồng bộ nhiều thiết bị, xử lý xung đột khi offline và tự đồng bộ nền. Tối ưu tải dữ liệu theo ngày."
+            "notes": "Bản cập nhật BoSip $VERSION_NAME."
           }
           EOF
           git config user.name "github-actions[bot]"
