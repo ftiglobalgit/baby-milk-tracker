@@ -68,6 +68,7 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
     private val zone: ZoneId get() = ZoneId.systemDefault()
     val settings = SyncSettings(app)
     private val sheetSync = SheetSync(db, settings)
+    private var chartLoadGeneration = 0
 
     val selectedDate = MutableStateFlow(LocalDate.now())
     val chartDays = MutableStateFlow(7)
@@ -119,7 +120,7 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
             YEAR -> toDate.withDayOfMonth(1).withMonth(1)
             90 -> toDate.withDayOfMonth(1).minusMonths(2)
             30 -> toDate.withDayOfMonth(1)
-            else -> toDate.minusDays(14L)
+            else -> toDate.minusDays(if (days == 7) 6L else 14L)
         }
         val from = startOfDay(fromDate, zone)
         val to = startOfDay(toDate.plusDays(1), zone)
@@ -129,22 +130,24 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private fun loadChartHistory(days: Int) {
+        val generation = ++chartLoadGeneration
         chartHistory.value = null
         if (!settings.configured) return
+        val today = LocalDate.now()
+        val monthlyMode = days == 90 || days == YEAR || days == TWO_YEARS
+        val from = when (days) {
+            TWO_YEARS -> today.withDayOfMonth(1).withMonth(1).minusYears(1)
+            YEAR -> today.withDayOfMonth(1).withMonth(1)
+            90 -> today.withDayOfMonth(1).minusMonths(2)
+            30 -> today.withDayOfMonth(1)
+            else -> today.minusDays(if (days == 7) 6L else 14L)
+        }
+        fun selected(data: com.babytracker.milk.data.ChartData) =
+            if (monthlyMode) data.monthly.filter { !it.date.isBefore(from) && !it.date.isAfter(today) } else data.daily
+        sheetSync.cachedChartData(from, today, zone, monthlyMode)?.let { chartHistory.value = selected(it) }
         viewModelScope.launch {
-            val today = LocalDate.now()
-            val from = when (days) {
-                TWO_YEARS -> today.withDayOfMonth(1).withMonth(1).minusYears(1)
-                YEAR -> today.withDayOfMonth(1).withMonth(1)
-                90 -> today.withDayOfMonth(1).minusMonths(2)
-                30 -> today.withDayOfMonth(1)
-                else -> today.minusDays(14L)
-            }
-            runCatching {
-                val data = sheetSync.chartData(from, today, zone)
-                if (days == 90 || days == YEAR || days == TWO_YEARS) data.monthly.filter { !it.date.isBefore(from) && !it.date.isAfter(today) }
-                else data.daily
-            }.onSuccess { chartHistory.value = it }
+            runCatching { selected(sheetSync.chartData(from, today, zone, monthlyMode)) }
+                .onSuccess { if (generation == chartLoadGeneration) chartHistory.value = it }
         }
     }
 

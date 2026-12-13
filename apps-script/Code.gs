@@ -53,7 +53,7 @@ function doGet(e) {
  * Set AUTO_UPDATE = false to always use the embedded page.
  */
 var AUTO_UPDATE = true;
-var API_VERSION = 4; // raw daily chart API, scoped day sync and conflict-safe writes
+var API_VERSION = 5; // cached chart API and normalized monthly periods
 var PAGE_URL = 'https://raw.githubusercontent.com/ftiglobalgit/baby-milk-tracker/main/apps-script/page.html';
 
 var pageSrc_ = 'built-in';
@@ -144,20 +144,32 @@ function readChartRawDays_(startDate, endDate) {
 
 function api_chart(key, startDate, endDate, includeMonthly) {
   if (key !== SECRET) return { ok: false, error: 'wrong key' };
+  var monthlyMode = includeMonthly !== false, cache = CacheService.getScriptCache();
+  var cacheKey = 'chart_v5_' + rev_() + '_' + (monthlyMode ? 'm' : 'd') + '_' + startDate + '_' + endDate;
+  var cached = cache.get(cacheKey);
+  if (cached) { try { return JSON.parse(cached); } catch (ignore) {} }
   return withLock_(function () {
-    // Daily ranges read only the requested dates from the relevant M_YYYY tabs.
-    if (includeMonthly === false) return { ok: true, daily: readChartRawDays_(startDate, endDate) };
-    // Long ranges use the Monthly tab; only the unfinished current month is read from raw rows.
-    refreshClosedMonthSummaries_();
-    var monthly = readMonthlySummaries_(), current = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM');
-    var currentRows = readChartRawDays_(current + '-01', Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd'));
-    if (currentRows.length) {
-      var values = currentRows.map(function (r) { return [r.date, r.ml, r.bottles, 0, 0, r.pee, r.poop]; });
-      var a = monthlyAverage_(values);
-      monthly = monthly.filter(function (m) { return m.month !== current; });
-      monthly.push({ month: current, ml: a.milk, mlN: a.milkDays, pee: a.pee, poop: a.poop, dN: a.diaperDays, sleep: 0, sN: 0 });
+    cached = cache.get(cacheKey);
+    if (cached) { try { return JSON.parse(cached); } catch (ignore) {} }
+    var result;
+    if (!monthlyMode) {
+      // Short ranges read only the requested dates from raw A:G log rows.
+      result = { ok: true, daily: readChartRawDays_(startDate, endDate) };
+    } else {
+      // Long ranges use the Monthly tab; calculate only the unfinished current month from raw logs.
+      refreshClosedMonthSummaries_();
+      var monthly = readMonthlySummaries_(), current = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM');
+      var currentRows = readChartRawDays_(current + '-01', Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd'));
+      if (currentRows.length) {
+        var values = currentRows.map(function (r) { return [r.date, r.ml, r.bottles, 0, 0, r.pee, r.poop]; });
+        var a = monthlyAverage_(values);
+        monthly = monthly.filter(function (m) { return m.month !== current; });
+        monthly.push({ month: current, ml: a.milk, mlN: a.milkDays, pee: a.pee, poop: a.poop, dN: a.diaperDays, sleep: 0, sN: 0 });
+      }
+      result = { ok: true, monthly: monthly };
     }
-    return { ok: true, monthly: monthly };
+    cache.put(cacheKey, JSON.stringify(result), 120);
+    return result;
   });
 }
 
@@ -603,7 +615,7 @@ function monthlyAverage_(values){
 }
 function writeMonthlySummary_(month,values){
   var sh=monthlySummarySheet_(),last=sh.getLastRow(),row=0;
-  if(last>1){var found=sh.getRange(2,1,last-1,1).createTextFinder(month).matchEntireCell(true).findNext();if(found)row=found.getRow();}
+  if(last>1){sh.getRange(2,1,last-1,1).getValues().some(function(r,i){if(normalizeMonthValue_(r[0])===month){row=i+2;return true;}return false;});}
   var a=monthlyAverage_(values);
   sh.getRange(row||last+1,1,1,MONTHLY_SUMMARY_HEADERS.length).setValues([[month,a.milk,a.milkDays,a.pee,a.poop,a.diaperDays,a.sleep,a.sleepDays]]);
 }
@@ -618,9 +630,9 @@ function rebuildMonthlySummaries_(onlyTabs){
 }
 function refreshClosedMonthSummaries_(){
   var current=Utilities.formatDate(new Date(),tz_(),'yyyy-MM'),summary=monthlySummarySheet_(),last=summary.getLastRow(),known={};
-  if(last>1)summary.getRange(2,1,last-1,1).getValues().forEach(function(r){if(r[0])known[String(r[0])]=true;});
+  if(last>1)summary.getRange(2,1,last-1,1).getValues().forEach(function(r){var month=normalizeMonthValue_(r[0]);if(month)known[month]=true;});
   var missing={};monthTabs_().forEach(function(sh){var month=monthIso_(sh.getName());if(month&&month<current&&!known[month])missing[sh.getName()]=true;});
-  rebuildMonthlySummaries_(missing);
+  if(Object.keys(missing).length)rebuildMonthlySummaries_(missing);
 }
 function readChartDays_(startDate,endDate){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(startDate||'')||!/^\d{4}-\d{2}-\d{2}$/.test(endDate||'')||startDate>endDate)throw new Error('Invalid chart range');
@@ -634,9 +646,23 @@ function readChartDays_(startDate,endDate){
   });
   out.sort(function(a,b){return a.date.localeCompare(b.date);});return out;
 }
+function normalizeMonthValue_(value){
+  if(value instanceof Date)return Utilities.formatDate(value,tz_(),'yyyy-MM');
+  var s=String(value||'').trim(),m=s.match(/^(\d{4})-(\d{1,2})$/);
+  if(m)return m[1]+'-'+('0'+m[2]).slice(-2);
+  m=s.match(/^(\d{1,2})[\/.-](\d{4})$/);
+  if(m)return m[2]+'-'+('0'+m[1]).slice(-2);
+  var parsed=Date.parse(s);
+  return isNaN(parsed)?'':Utilities.formatDate(new Date(parsed),tz_(),'yyyy-MM');
+}
 function readMonthlySummaries_(){
   var sh=monthlySummarySheet_(),last=sh.getLastRow();if(last<2)return [];
-  return sh.getRange(2,1,last-1,MONTHLY_SUMMARY_HEADERS.length).getValues().filter(function(r){return r[0];}).map(function(r){return {month:String(r[0]),ml:Number(r[1])||0,mlN:Number(r[2])||0,pee:Number(r[3])||0,poop:Number(r[4])||0,dN:Number(r[5])||0,sleep:Number(r[6])||0,sN:Number(r[7])||0};}).sort(function(a,b){return a.month.localeCompare(b.month);});
+  var byMonth={};
+  sh.getRange(2,1,last-1,MONTHLY_SUMMARY_HEADERS.length).getValues().forEach(function(r){
+    var month=normalizeMonthValue_(r[0]);if(!/^\d{4}-\d{2}$/.test(month))return;
+    byMonth[month]={month:month,ml:Number(r[1])||0,mlN:Number(r[2])||0,pee:Number(r[3])||0,poop:Number(r[4])||0,dN:Number(r[5])||0,sleep:Number(r[6])||0,sN:Number(r[7])||0};
+  });
+  return Object.keys(byMonth).sort().map(function(month){return byMonth[month];});
 }
 
 /** Writes the per-day totals (columns H-N) and a chart on every month tab. */
@@ -885,9 +911,9 @@ const PAGE_HTML = String.raw`<!DOCTYPE html>
 <div id="modal" class="modal hidden"><div class="sheet" id="sheet"></div></div>
 
 <script>
-var WEB_VERSION = '4.0.6';
+var WEB_VERSION = '4.0.7';
 var PAGE_SRC = '__PAGE_SRC__'; // where the server got this page: GitHub or built-in (reason)
-var NEEDS_API = 4; // raw daily chart API
+var NEEDS_API = 5; // cached chart API and normalized monthly periods
 var EXEC_URL = '__EXEC_URL__'; // filled in by the script when the page is served
 // Storage can be blocked in some embedded/private browsers: fall back to memory.
 var store = (function(){ var mem={}; try { localStorage.setItem('bmt_t','1'); localStorage.removeItem('bmt_t'); return localStorage; }
@@ -1153,11 +1179,15 @@ function renderMonthlyRange(monthCount){
   call('api_chart',[S.key,first,today,true],function(res){
     if(request!==chartRequest)return;
     if(!res||!res.ok){progressLoadError(res);return;}
-    var months=(res.monthly||[]).filter(function(m){return m.month>=first.slice(0,7)&&m.month<=today.slice(0,7);});
-    while(months.length>monthCount)months.shift();
+    var monthMap={};
+    (res.monthly||[]).forEach(function(m){if(m.month)monthMap[m.month]=m;});
+    var months=[];
+    for(var i=0;i<monthCount;i++){
+      var d=new Date(+p[0],+p[1]-monthCount+i,1),key=d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2);
+      months.push(monthMap[key]||{month:key,ml:0,mlN:0,pee:0,poop:0,dN:0});
+    }
     var lab=function(x){var q=x.split('-');return (+q[1])+'/'+q[0].slice(2);};
     var ten=function(v){return v%10?(v/10).toFixed(1):String(v/10);};
-    if(!months.length){$('sMilk').textContent=L.noMonth;$('sDiaper').textContent=L.noMonth;return;}
     var c=months[months.length-1],cn=lab(c.month+'-01'),ds=months.map(function(m){return m.month+'-01';});
     $('sMilk').textContent=L.monthNote(cn,c.ml+' ml',c.mlN);
     $('chMilk').innerHTML=chart(ds,[months.map(function(m){return m.ml;})],['var(--p)'],0,function(v){return v;},lab,true);
@@ -1170,7 +1200,7 @@ function rangeLabel(n){
   return ({7:vi?'7 ngày':'7 days',15:vi?'15 ngày':'15 days',30:vi?'1 tháng':'1 month',90:vi?'3 tháng':'3 months',365:vi?'1 năm':'1 year',730:vi?'2 năm':'2 years'})[n]||String(n);
 }
 function renderProgress(){
-  if(S.range>=365)return renderMonthlyRange(S.range===365?12:24);
+  if(S.range===90||S.range>=365)return renderMonthlyRange(S.range===90?3:S.range===365?12:24);
   var L=t(),days=[],today=todayISO(),request=++chartRequest;
   for(var i=S.range-1;i>=0;i--)days.push(addDays(today,-i));
   $('cMilk').textContent=L.milkPerDay;$('cDiaper').textContent=L.diapersPerDay;
@@ -1196,7 +1226,7 @@ function chart(days, series, colors, avg, fmt, lab, showAll){
   max = max<=0?4:Math.ceil(max/4/ (max>100?50:max>20?5:1))*4*(max>100?50:max>20?5:1);
   var slot=cw/days.length, gw=slot*0.7, bw=gw/series.length, out='<svg viewBox="0 0 '+W+' '+H+'" width="100%">';
   for (var g=0; g<=4; g++){ var y=Tp+ch-ch*g/4; out+='<line x1="'+L+'" x2="'+W+'" y1="'+y+'" y2="'+y+'" stroke="var(--line)"/><text x="'+(L-4)+'" y="'+(y+3)+'" text-anchor="end">'+fmt(Math.round(max*g/4))+'</text>'; }
-  var every=Math.max(1,Math.ceil(days.length/7));
+  var every=showAll?1:Math.max(1,Math.ceil(days.length/7));
   days.forEach(function(d,i){
     var x0=L+slot*i+(slot-gw)/2;
     series.forEach(function(s,j){ var v=s[i]; if(!v) return; var h=ch*v/max;
