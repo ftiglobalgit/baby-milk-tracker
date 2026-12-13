@@ -225,10 +225,9 @@ function fromSheetTime_(v) {
 function dataRowCount_(sh) {
   var last = sh.getLastRow();
   if (last < 2) return 0;
-  // Column E (id) and A (date) decide the length of the data block; the summary block may be longer.
-  var vals = sh.getRange(2, 1, last - 1, NCOL).getValues();
-  var n = vals.length;
-  while (n > 0 && vals[n - 1].every(function (v) { return v === '' || v === null; })) n--;
+  // Read only the Date column to locate the data block; summary columns may extend the sheet.
+  var dates = sh.getRange(2, 1, last - 1, 1).getValues(), n = dates.length;
+  while (n > 0 && (dates[n - 1][0] === '' || dates[n - 1][0] === null)) n--;
   return n;
 }
 
@@ -324,27 +323,45 @@ function readDate_(iso) {
   if (!sh) return { rows: [] };
   var n = dataRowCount_(sh);
   if (!n) return { rows: [] };
-  var range = sh.getRange(2, 1, n, NCOL), values = range.getValues(), formats = range.getNumberFormats();
-  var rows = [], uidChanges = [], now = Date.now(), previous = new Date(iso + 'T00:00:00Z');
-  previous.setUTCDate(previous.getUTCDate() - 1);
-  var prevIso = previous.toISOString().slice(0, 10);
-  for (var i = 0; i < values.length; i++) {
-    var r = values[i], date = fromSheetDate_(r[COL.date]), type = String(r[COL.type]).trim();
-    if (!date || !type) continue;
-    var time = fromSheetTime_(r[COL.time]) || '12:00';
-    var end = fromSheetTime_(r[COL.end]);
-    var isPrevSleep = date === prevIso && classify_(type) === 'sleep' && end && end < time;
-    if (date !== iso && !isPrevSleep) continue;
-    if (!r[COL.uid]) { r[COL.uid] = Utilities.getUuid(); r[COL.updated] = now; uidChanges.push([i + 2, r[COL.uid], r[COL.updated]]); }
-    var mlCell = r[COL.ml], approx = /~/.test(String(formats[i][COL.ml]));
-    if (typeof mlCell === 'string' && /^\s*~\s*\d+/.test(mlCell)) {
-      mlCell = Number(mlCell.replace(/[^\d.]/g, '')); approx = true;
-      sh.getRange(i + 2, COL.ml + 1).setValue(mlCell).setNumberFormat(APPROX_FORMAT);
-    }
-    rows.push({ uid: String(r[COL.uid]), date: date, time: time, type: type, ml: Number(mlCell) || 0,
-      updated: Number(r[COL.updated]) || 0, end: end, approx: approx });
-  }
-  uidChanges.forEach(function (x) { sh.getRange(x[0], COL.uid + 1, 1, 2).setValues([[x[1], x[2]]]); });
+  var prev = new Date(iso + 'T00:00:00Z');
+  prev.setUTCDate(prev.getUTCDate() - 1);
+  var prevIso = prev.toISOString().slice(0, 10);
+  var targetDates = [iso, prevIso], rowNumbers = {};
+  targetDates.forEach(function (d) {
+    var sheetDate = Utilities.formatDate(toSheetDate_(d), tz_(), 'dd/MM/yyyy');
+    [sheetDate, d].forEach(function (value) {
+      sh.getRange(2, 1, n, 1).createTextFinder(value).matchEntireCell(true).findAll()
+        .forEach(function (cell) { rowNumbers[cell.getRow()] = true; });
+    });
+  });
+  var indexes = Object.keys(rowNumbers).map(Number).sort(function (a, b) { return a - b; });
+  var rows = [], now = Date.now();
+  // Batch adjacent matches so only rows from the selected day (plus prior-day sleep candidates) are read.
+  var groups = [];
+  indexes.forEach(function (row) {
+    var last = groups[groups.length - 1];
+    if (last && row === last.start + last.count) last.count++;
+    else groups.push({ start: row, count: 1 });
+  });
+  groups.forEach(function (g) {
+    var values = sh.getRange(g.start, 1, g.count, NCOL).getValues();
+    var formats = sh.getRange(g.start, COL.ml + 1, g.count, 1).getNumberFormats();
+    values.forEach(function (r, i) {
+      var date = fromSheetDate_(r[COL.date]), type = String(r[COL.type]).trim();
+      if (!date || !type) return;
+      var time = fromSheetTime_(r[COL.time]) || '12:00', end = fromSheetTime_(r[COL.end]);
+      var isPrevSleep = date === prevIso && classify_(type) === 'sleep' && end && end < time;
+      if (date !== iso && !isPrevSleep) return;
+      if (!r[COL.uid]) { r[COL.uid] = Utilities.getUuid(); r[COL.updated] = now; sh.getRange(g.start + i, COL.uid + 1, 1, 2).setValues([[r[COL.uid], r[COL.updated]]]); }
+      var mlCell = r[COL.ml], approx = /~/.test(String(formats[i][0]));
+      if (typeof mlCell === 'string' && /^\s*~\s*\d+/.test(mlCell)) {
+        mlCell = Number(mlCell.replace(/[^\d.]/g, '')); approx = true;
+        sh.getRange(g.start + i, COL.ml + 1).setValue(mlCell).setNumberFormat(APPROX_FORMAT);
+      }
+      rows.push({ uid: String(r[COL.uid]), date: date, time: time, type: type, ml: Number(mlCell) || 0,
+        updated: Number(r[COL.updated]) || 0, end: end, approx: approx });
+    });
+  });
   return { rows: rows };
 }
 
