@@ -319,7 +319,7 @@ function clearTombstone_(state, uid) {
 
 /** Reads only one month tab and returns entries for one local calendar day. */
 function readDate_(iso) {
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(iso || '')) throw new Error('Invalid sync date');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || '')) throw new Error('Invalid sync date');
   var sh = SpreadsheetApp.getActive().getSheetByName(tabName_(iso));
   if (!sh) return { rows: [] };
   var n = dataRowCount_(sh);
@@ -337,8 +337,8 @@ function readDate_(iso) {
     if (date !== iso && !isPrevSleep) continue;
     if (!r[COL.uid]) { r[COL.uid] = Utilities.getUuid(); r[COL.updated] = now; uidChanges.push([i + 2, r[COL.uid], r[COL.updated]]); }
     var mlCell = r[COL.ml], approx = /~/.test(String(formats[i][COL.ml]));
-    if (typeof mlCell === 'string' && /^\\s*~\\s*\\d+/.test(mlCell)) {
-      mlCell = Number(mlCell.replace(/[^\\d.]/g, '')); approx = true;
+    if (typeof mlCell === 'string' && /^\s*~\s*\d+/.test(mlCell)) {
+      mlCell = Number(mlCell.replace(/[^\d.]/g, '')); approx = true;
       sh.getRange(i + 2, COL.ml + 1).setValue(mlCell).setNumberFormat(APPROX_FORMAT);
     }
     rows.push({ uid: String(r[COL.uid]), date: date, time: time, type: type, ml: Number(mlCell) || 0,
