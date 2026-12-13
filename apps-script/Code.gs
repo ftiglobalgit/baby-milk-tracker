@@ -125,7 +125,21 @@ function bumpRev_() {
 }
 /** Simple trigger: a hand edit on a month tab means the phones must download again. */
 function onEdit(e) {
-  try { if (e && e.range && monthKey_(e.range.getSheet().getName()) !== null) bumpRev_(); } catch (err) {}
+  try {
+    if (!e || !e.range) return;
+    var range = e.range, sh = range.getSheet();
+    if (monthKey_(sh.getName()) === null) return;
+    // Hand edits to data columns are versions too: stamp Updated so stale device writes lose.
+    if (range.getColumn() <= NCOL && range.getLastColumn() >= 1) {
+      var first = Math.max(2, range.getRow()), last = range.getLastRow();
+      if (last >= first) {
+        var n = last - first + 1, data = sh.getRange(first, 1, n, 3).getValues();
+        var stamps = data.map(function (r) { return [r[0] && r[2] ? Date.now() : '']; });
+        sh.getRange(first, COL.updated + 1, n, 1).setValues(stamps);
+      }
+    }
+    bumpRev_();
+  } catch (err) {}
 }
 
 function sync_(upserts, deletes, rev, scopeDate) {
@@ -371,9 +385,8 @@ function readDate_(iso) {
         if (!date || !type) return;
         var time = fromSheetTime_(r[COL.time]) || '12:00';
         var end = fromSheetTime_(r[COL.end]);
-        var kind = classify_(type);
         // Prior-day sleep and preparation records are small context required by the day view.
-        if (date !== iso && !(date === prevIso && (kind === 'sleep' || kind === 'prep'))) return;
+        if (!includeDateRowForSync_(date, type, iso, prevIso)) return;
         if (!r[COL.uid]) {
           r[COL.uid] = Utilities.getUuid(); r[COL.updated] = now;
           sh.getRange(g.start + i, COL.uid + 1, 1, 2).setValues([[r[COL.uid], r[COL.updated]]]);
@@ -391,6 +404,21 @@ function readDate_(iso) {
   return { rows: rows };
 }
 
+/** Server arbitration helpers. Equal timestamps keep the existing server state. */
+function shouldApplyUpsert_(incomingUpdated, existingUpdated, hasTombstone) {
+  if (hasTombstone) return false;
+  return Number(incomingUpdated) > (Number(existingUpdated) || 0);
+}
+function shouldApplyDelete_(incomingUpdated, existingUpdated, tombstoneUpdated) {
+  return Number(incomingUpdated) > Math.max(Number(existingUpdated) || 0, Number(tombstoneUpdated) || 0);
+}
+function includeDateRowForSync_(rowDate, type, selectedDate, previousDate) {
+  if (rowDate === selectedDate) return true;
+  if (rowDate !== previousDate) return false;
+  var kind = classify_(type);
+  return kind === 'sleep' || kind === 'prep';
+}
+
 function isBottle_(type) { return classify_(type) === 'bottle'; }
 
 const APPROX_FORMAT = '"~"0';
@@ -406,9 +434,8 @@ function applyChanges_(upserts, deletes) {
     if (!uid) return;
     // A tombstone is terminal for this UID. Restoring an entry must create a new UID;
     // this prevents even a clock-skewed stale offline device from resurrecting a deletion.
-    if (tomb.map[uid]) return;
     var at = where[uid];
-    if (at && at.updated > incoming) return;
+    if (!shouldApplyUpsert_(incoming, at ? at.updated : 0, !!tomb.map[uid])) return;
     var row = [toSheetDate_(u.date), u.time, u.type, isBottle_(u.type) ? u.ml : '', uid, incoming, u.end || ''];
     var target = tabName_(u.date);
     touch(u.date);
@@ -428,8 +455,7 @@ function applyChanges_(upserts, deletes) {
     if (!uid) return;
     var incoming = typeof item === 'string' ? Date.now() : (Number(item.updated) || Date.now());
     var at = where[uid], oldTomb = tomb.map[uid];
-    var latest = Math.max(at ? at.updated : 0, oldTomb ? oldTomb.updated : 0);
-    if (latest > incoming) return;
+    if (!shouldApplyDelete_(incoming, at ? at.updated : 0, oldTomb ? oldTomb.updated : 0)) return;
     if (at) {
       toDelete.push(at);
       touched[at.sheet.getName()] = true;
