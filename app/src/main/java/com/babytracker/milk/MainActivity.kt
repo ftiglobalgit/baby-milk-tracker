@@ -6,6 +6,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import com.babytracker.milk.data.BackgroundSyncWorker
+import java.util.concurrent.TimeUnit
 import com.babytracker.milk.ui.App
 import com.babytracker.milk.ui.TrackerViewModel
 
@@ -15,6 +22,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+        val request = PeriodicWorkRequestBuilder<BackgroundSyncWorker>(15, TimeUnit.MINUTES)
+            .setConstraints(constraints).build()
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+            "bosip-today-sync", ExistingPeriodicWorkPolicy.KEEP, request,
+        )
         if (savedInstanceState == null) handleShare(intent)
         setContent { App(vm) }
     }

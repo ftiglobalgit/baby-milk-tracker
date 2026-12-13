@@ -23,8 +23,11 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -67,6 +70,7 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
     private val sheetSync = SheetSync(db, settings)
 
     val selectedDate = MutableStateFlow(LocalDate.now())
+    init { viewModelScope.launch { selectedDate.drop(1).distinctUntilChanged().collect { syncNow(it) } } }
     val chartDays = MutableStateFlow(7)
     companion object { const val MONTHLY = 0 }
     val sync = MutableStateFlow(SyncState(settings.configured, lastSync = settings.lastSync))
@@ -121,46 +125,47 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
     fun goToToday() { selectedDate.value = LocalDate.now() }
 
     private fun Long.toMinute() = this - this % 60_000
+    private fun dateOf(timestamp: Long): LocalDate = java.time.Instant.ofEpochMilli(timestamp).atZone(zone).toLocalDate()
 
     fun saveFeeding(feeding: Feeding) = viewModelScope.launch {
         feedingDao.upsert(feeding.copy(timestamp = feeding.timestamp.toMinute(),
             updatedAt = System.currentTimeMillis(), dirty = true))
-        syncSoon()
+        syncSoon(dateOf(feeding.timestamp))
     }
     fun deleteFeeding(feeding: Feeding) = viewModelScope.launch {
         if (settings.configured) feedingDao.update(feeding.copy(deleted = true, dirty = true, updatedAt = System.currentTimeMillis()))
         else feedingDao.hardDelete(feeding.id)
-        syncSoon()
+        syncSoon(dateOf(feeding.timestamp))
     }
     fun saveDiaper(diaper: Diaper) = viewModelScope.launch {
         diaperDao.upsert(diaper.copy(timestamp = diaper.timestamp.toMinute(),
             updatedAt = System.currentTimeMillis(), dirty = true))
-        syncSoon()
+        syncSoon(dateOf(diaper.timestamp))
     }
     fun deleteDiaper(diaper: Diaper) = viewModelScope.launch {
         if (settings.configured) diaperDao.update(diaper.copy(deleted = true, dirty = true, updatedAt = System.currentTimeMillis()))
         else diaperDao.hardDelete(diaper.id)
-        syncSoon()
+        syncSoon(dateOf(diaper.timestamp))
     }
 
     fun saveSleep(sleep: Sleep) = viewModelScope.launch {
         sleepDao.upsert(sleep.copy(start = sleep.start.toMinute(), end = sleep.end?.toMinute(),
             updatedAt = System.currentTimeMillis(), dirty = true))
-        syncSoon()
+        syncSoon(dateOf(sleep.start))
     }
     fun deleteSleep(sleep: Sleep) = viewModelScope.launch {
         if (settings.configured) sleepDao.update(sleep.copy(deleted = true, dirty = true, updatedAt = System.currentTimeMillis()))
         else sleepDao.hardDelete(sleep.id)
-        syncSoon()
+        syncSoon(dateOf(sleep.start))
     }
     fun savePrep(prep: MilkPrep) = viewModelScope.launch {
         prepDao.upsert(prep.copy(timestamp = prep.timestamp.toMinute(), updatedAt = System.currentTimeMillis(), dirty = true))
-        syncSoon()
+        syncSoon(dateOf(prep.timestamp))
     }
     fun deletePrep(prep: MilkPrep) = viewModelScope.launch {
         if (settings.configured) prepDao.update(prep.copy(deleted = true, dirty = true, updatedAt = System.currentTimeMillis()))
         else prepDao.hardDelete(prep.id)
-        syncSoon()
+        syncSoon(dateOf(prep.timestamp))
     }
     fun preparedNow() = savePrep(MilkPrep(timestamp = System.currentTimeMillis()))
     fun setTouched(prep: MilkPrep, touched: Boolean) =
@@ -174,31 +179,37 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
     // ---- Google Sheet sync ----
 
     private var syncJob: Job? = null
+    private val pendingSyncDates = linkedSetOf<LocalDate>()
 
-    /** Waits a moment so several quick edits go out in one request. */
-    private var syncAgain = false
-
-    private fun syncSoon() {
+    /** Debounce edits, but retain every affected date so date edits/imports are not skipped. */
+    private fun syncSoon(date: LocalDate = selectedDate.value) {
         if (!settings.configured) return
-        // Never cancel a sync that is talking to Google: run another one right after it instead.
-        if (sync.value.running) { syncAgain = true; return }
-        syncJob?.cancel()
-        syncJob = viewModelScope.launch { delay(1_500); runSync() }
+        pendingSyncDates += date
+        if (sync.value.running || syncJob?.isActive == true) return
+        syncJob = viewModelScope.launch { delay(1_500); runPendingSyncs() }
     }
 
-    fun syncNow() {
-        if (!settings.configured || sync.value.running) return
+    fun syncNow() = syncNow(selectedDate.value)
+
+    fun syncNow(date: LocalDate) {
+        if (!settings.configured) return
+        pendingSyncDates += date
+        if (sync.value.running) return
         syncJob?.cancel()
-        syncJob = viewModelScope.launch { runSync() }
+        syncJob = viewModelScope.launch { runPendingSyncs() }
     }
 
-    private suspend fun runSync() {
-        sync.value = sync.value.copy(running = true, error = null)
-        val err = try { sheetSync.sync(); null }
-            catch (e: kotlinx.coroutines.CancellationException) { sync.value = sync.value.copy(running = false); throw e }
-            catch (e: Exception) { e.message ?: e.toString() }
-        sync.value = SyncState(settings.configured, running = false, lastSync = settings.lastSync, error = err)
-        if (syncAgain) { syncAgain = false; syncSoon() }
+    private suspend fun runPendingSyncs() {
+        var lastError: String? = null
+        while (pendingSyncDates.isNotEmpty()) {
+            val date = pendingSyncDates.first()
+            pendingSyncDates.remove(date)
+            sync.value = sync.value.copy(running = true, error = null)
+            lastError = try { sheetSync.sync(date, zone); lastError }
+                catch (e: kotlinx.coroutines.CancellationException) { sync.value = sync.value.copy(running = false); throw e }
+                catch (e: Exception) { e.message ?: e.toString() }
+            sync.value = SyncState(settings.configured, running = false, lastSync = settings.lastSync, error = lastError)
+        }
     }
 
     fun saveSyncSettings(url: String, key: String) {
@@ -236,6 +247,8 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
         prepDao.insertAll(newP)
         val added = newF.size + newD.size + newS.size + newP.size
         onDone(added, result.feedings.size + result.diapers.size + result.sleeps.size + result.preps.size - added)
-        syncSoon()
+        val changedDates = (newF.map { dateOf(it.timestamp) } + newD.map { dateOf(it.timestamp) } +
+            newS.map { dateOf(it.start) } + newP.map { dateOf(it.timestamp) }).distinct()
+        changedDates.forEach { syncSoon(it) }
     }
 }

@@ -1,0 +1,60 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const test = require("node:test");
+
+const sourcePath = path.resolve(__dirname, "..", "Code.gs");
+const sandbox = { console, Date, Math, JSON };
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(sourcePath, "utf8"), sandbox, { filename: sourcePath });
+
+test("newer update wins over an older server version", () => {
+  assert.equal(sandbox.shouldApplyUpsert_(200, 100, false), true);
+});
+
+test("stale offline update cannot overwrite a newer server version", () => {
+  assert.equal(sandbox.shouldApplyUpsert_(100, 200, false), false);
+});
+
+test("equal update timestamps keep the existing server version", () => {
+  assert.equal(sandbox.shouldApplyUpsert_(200, 200, false), false);
+});
+
+test("a tombstone permanently blocks resurrection of the same UID", () => {
+  assert.equal(sandbox.shouldApplyUpsert_(999999, 0, true), false);
+});
+
+test("a newer delete is accepted", () => {
+  assert.equal(sandbox.shouldApplyDelete_(201, 200, 0), true);
+});
+
+test("a stale delete cannot remove a newer server update", () => {
+  assert.equal(sandbox.shouldApplyDelete_(199, 200, 0), false);
+});
+
+test("an older or duplicate delete cannot replace a newer tombstone", () => {
+  assert.equal(sandbox.shouldApplyDelete_(200, 0, 200), false);
+  assert.equal(sandbox.shouldApplyDelete_(199, 0, 200), false);
+});
+
+test("selected-day rows are included regardless of type", () => {
+  for (const type of ["sữa", "ti mẹ", "bỉm tè", "ngủ", "pha sữa"]) {
+    assert.equal(sandbox.includeDateRowForSync_("2026-12-13", type, "2026-12-13", "2026-12-12"), true);
+  }
+});
+
+test("only previous-day sleep and preparation rows are retained as day-view context", () => {
+  assert.equal(sandbox.includeDateRowForSync_("2026-12-12", "ngủ", "2026-12-13", "2026-12-12"), true);
+  assert.equal(sandbox.includeDateRowForSync_("2026-12-12", "pha sữa", "2026-12-13", "2026-12-12"), true);
+  assert.equal(sandbox.includeDateRowForSync_("2026-12-12", "sữa", "2026-12-13", "2026-12-12"), false);
+});
+
+test("records older than the adjacent day are excluded", () => {
+  assert.equal(sandbox.includeDateRowForSync_("2026-12-11", "ngủ", "2026-12-13", "2026-12-12"), false);
+});
+
+test("month routing handles month boundaries", () => {
+  assert.equal(sandbox.tabName_("2026-12-13"), "12_2026");
+  assert.equal(sandbox.tabName_("2026-11-30"), "11_2026");
+});
