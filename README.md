@@ -22,7 +22,7 @@ Kotlin, Jetpack Compose (Material 3), Room. minSdk 26 (Android 8.0), targetSdk 3
 
 ## Install the prebuilt APK
 
-Download `app-release.apk` from the Releases page (or the file shared with you), open it on the phone and allow "Install unknown apps" when asked.
+Download **BoSip.apk** from the [latest GitHub Release](https://github.com/ftiglobalgit/baby-milk-tracker/releases/latest). Open it on the phone and allow "Install unknown apps" when asked. The release page hosts the APK as a release asset; do not download it from the repository's raw file URL.
 
 ## Build it yourself
 
@@ -55,6 +55,5 @@ apps-script/Code.gs   script to paste into the Google Sheet (see docs/google-she
 
 ## Publishing an update
 
-The app's **Settings > About > Check for updates** reads [`dist/version.json`](dist/version.json) on `main`.
-To publish: bump `versionCode` and `versionName` in `app/build.gradle.kts`, run `./gradlew assembleRelease`,
-copy `app/build/outputs/apk/release/app-release.apk` to `dist/BoSip.apk`, update `dist/version.json`, and push.
+The app's **Settings > About > Check for updates** reads [`dist/version.json`](dist/version.json) on `main`. The APK URL points to the stable GitHub Release asset endpoint (`/releases/latest/download/BoSip.apk`).
+To publish: bump `versionCode` and `versionName` in `app/build.gradle.kts`, then merge the change to `main`. GitHub Actions tests and builds the APK, updates `dist/version.json`, and creates or updates the matching `v<versionName>` release with `BoSip.apk` attached. Users should install from the Releases page or the latest-download link, not from `raw.githubusercontent.com`.
