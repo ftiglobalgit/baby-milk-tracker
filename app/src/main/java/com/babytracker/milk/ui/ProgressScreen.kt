@@ -92,7 +92,7 @@ fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
                 BarChart(
                     stats = if (range == 30) (1..java.time.YearMonth.now().lengthOfMonth()).map { day ->
                         val date = java.time.LocalDate.now().withDayOfMonth(1).plusDays(day - 1L)
-                        stats.firstOrNull { it.date == date } ?: DayStat(date)
+                        stats.firstOrNull { it.date == date } ?: DayStat(date, totalMl = 0, feedings = 0, pee = 0, poop = 0, sleepMinutes = 0)
                     } else stats,
                     series = listOf(MaterialTheme.colorScheme.primary to { s: DayStat -> s.totalMl }),
                     average = avg.takeIf { it > 0 },
