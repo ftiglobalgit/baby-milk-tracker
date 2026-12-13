@@ -112,19 +112,31 @@ function readChartRawDays_(startDate, endDate) {
   monthTabs_().forEach(function (sh) {
     var month = monthIso_(sh.getName());
     if (!month || month > endDate.slice(0, 7) || month < startDate.slice(0, 7)) return;
-    var n = dataRowCount_(sh);
-    if (!n) return;
-    sh.getRange(2, 1, n, NCOL).getValues().forEach(function (r) {
-      var date = fromSheetDate_(r[COL.date]);
-      if (!date || date < startDate || date > endDate) return;
-      var type = String(r[COL.type] || '').trim();
-      if (!type) return;
-      var day = byDate[date] || (byDate[date] = { date: date, ml: 0, bottles: 0, sleep: 0, pee: 0, poop: 0 });
-      var kind = classify_(type);
-      if (kind === 'bottle') { day.ml += Number(r[COL.ml]) || 0; day.bottles++; }
-      else if (kind === 'pee') day.pee++;
-      else if (kind === 'poop') day.poop++;
-      else if (kind === 'both') { day.pee++; day.poop++; }
+    var last = sh.getLastRow();
+    if (last < 2) return;
+    // Scan the date column, then fetch A:G only for rows in the requested range.
+    var dateValues = sh.getRange(2, 1, last - 1, 1).getValues(), matched = [];
+    dateValues.forEach(function (cell, i) {
+      var date = fromSheetDate_(cell[0]);
+      if (date >= startDate && date <= endDate) matched.push(i + 2);
+    });
+    var groups = [];
+    matched.forEach(function (row) {
+      var previous = groups[groups.length - 1];
+      if (previous && row === previous.start + previous.count) previous.count++;
+      else groups.push({ start: row, count: 1 });
+    });
+    groups.forEach(function (group) {
+      sh.getRange(group.start, 1, group.count, NCOL).getValues().forEach(function (r) {
+        var date = fromSheetDate_(r[COL.date]), type = String(r[COL.type] || '').trim();
+        if (!date || !type) return;
+        var day = byDate[date] || (byDate[date] = { date: date, ml: 0, bottles: 0, sleep: 0, pee: 0, poop: 0 });
+        var kind = classify_(type);
+        if (kind === 'bottle') { day.ml += Number(r[COL.ml]) || 0; day.bottles++; }
+        else if (kind === 'pee') day.pee++;
+        else if (kind === 'poop') day.poop++;
+        else if (kind === 'both') { day.pee++; day.poop++; }
+      });
     });
   });
   return Object.keys(byDate).sort().map(function (date) { return byDate[date]; });
