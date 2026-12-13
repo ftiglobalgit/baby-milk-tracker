@@ -202,7 +202,7 @@ class SheetSync(private val db: AppDatabase, private val settings: SyncSettings)
         val dailyArray = json.optJSONArray("daily") ?: JSONArray()
         val daily = (0 until dailyArray.length()).map { i ->
             val o = dailyArray.getJSONObject(i)
-            DayStat(LocalDate.parse(o.getString("date")), o.optInt("ml"), 0, o.optInt("pee"), o.optInt("poop"), o.optInt("sleep"))
+            DayStat(LocalDate.parse(o.getString("date")), o.optInt("ml"), o.optInt("bottles"), o.optInt("pee"), o.optInt("poop"), o.optInt("sleep"))
         }
         val monthlyArray = json.optJSONArray("monthly") ?: JSONArray()
         val monthly = (0 until monthlyArray.length()).map { i ->
