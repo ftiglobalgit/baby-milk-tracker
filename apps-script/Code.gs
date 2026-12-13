@@ -970,7 +970,7 @@ function ongoing(){ var x=lastSleep(); return x && !x.end ? x : null; }
  * google.script.run is only a fallback: Safari on iPhone often blocks it ("NetworkError ... HTTP 0").
  */
 function call(fn, args, done){
-  var body = fn === 'api_load' ? { key: args[0], action: 'load', rev: args[1], date: args[2] } : { key: args[0], upserts: args[1], deletes: args[2], date: args[3] };
+  var body = fn === 'api_load' ? { key: args[0], action: 'load', rev: args[1], date: args[2] } : fn === 'api_chart' ? { key: args[0], action: 'chart', startDate: args[1], endDate: args[2] } : { key: args[0], upserts: args[1], deletes: args[2], date: args[3] };
   if (window.fetch && /^https:/.test(EXEC_URL)) {
     fetch(EXEC_URL, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
       .then(function(r){ if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
