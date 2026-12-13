@@ -114,8 +114,8 @@ jobs:
 
       - name: Publish Android update
         run: |
-          VERSION_CODE=$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+)$/\\1/p' app/build.gradle.kts | head -n 1)
-          VERSION_NAME=$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)"$/\\1/p' app/build.gradle.kts | head -n 1)
+          VERSION_CODE=$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+)$/\1/p' app/build.gradle.kts | head -n 1)
+          VERSION_NAME=$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)"$/\1/p' app/build.gradle.kts | head -n 1)
           test -n "$VERSION_CODE"
           test -n "$VERSION_NAME"
           cp downloaded-apks/release/app-release.apk dist/BoSip.apk
