@@ -241,7 +241,7 @@ class SheetSync(private val db: AppDatabase, private val settings: SyncSettings)
                 .forEach { fDao.hardDelete(it.id) }
             localD.values.filter { inDate(it.timestamp) && it.uid !in serverUids && !keepD(it) && (it.uid in sentD || !it.dirty) }
                 .forEach { dDao.hardDelete(it.id) }
-            localS.values.filter { it.start < to && (it.end == null || it.end > from) && it.uid !in serverUids && !keepS(it) && (it.uid in sentS || !it.dirty) }
+            localS.values.filter { (inDate(it.start) || it.uid in sentS) && it.start < to && (it.end == null || it.end > from) && it.uid !in serverUids && !keepS(it) && (it.uid in sentS || !it.dirty) }
                 .forEach { sDao.hardDelete(it.id) }
             localP.values.filter { inDate(it.timestamp) && it.uid !in serverUids && !keepP(it) && (it.uid in sentP || !it.dirty) }
                 .forEach { pDao.hardDelete(it.id) }
