@@ -53,7 +53,7 @@ function doGet(e) {
  * Set AUTO_UPDATE = false to always use the embedded page.
  */
 var AUTO_UPDATE = true;
-var API_VERSION = 4; // raw daily chart API, scoped day sync and conflict-safe writes
+var API_VERSION = 5; // cached chart API and normalized monthly periods
 var PAGE_URL = 'https://raw.githubusercontent.com/ftiglobalgit/baby-milk-tracker/main/apps-script/page.html';
 
 var pageSrc_ = 'built-in';
@@ -144,20 +144,32 @@ function readChartRawDays_(startDate, endDate) {
 
 function api_chart(key, startDate, endDate, includeMonthly) {
   if (key !== SECRET) return { ok: false, error: 'wrong key' };
+  var monthlyMode = includeMonthly !== false, cache = CacheService.getScriptCache();
+  var cacheKey = 'chart_v5_' + rev_() + '_' + (monthlyMode ? 'm' : 'd') + '_' + startDate + '_' + endDate;
+  var cached = cache.get(cacheKey);
+  if (cached) { try { return JSON.parse(cached); } catch (ignore) {} }
   return withLock_(function () {
-    // Daily ranges read only the requested dates from the relevant M_YYYY tabs.
-    if (includeMonthly === false) return { ok: true, daily: readChartRawDays_(startDate, endDate) };
-    // Long ranges use the Monthly tab; only the unfinished current month is read from raw rows.
-    refreshClosedMonthSummaries_();
-    var monthly = readMonthlySummaries_(), current = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM');
-    var currentRows = readChartRawDays_(current + '-01', Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd'));
-    if (currentRows.length) {
-      var values = currentRows.map(function (r) { return [r.date, r.ml, r.bottles, 0, 0, r.pee, r.poop]; });
-      var a = monthlyAverage_(values);
-      monthly = monthly.filter(function (m) { return m.month !== current; });
-      monthly.push({ month: current, ml: a.milk, mlN: a.milkDays, pee: a.pee, poop: a.poop, dN: a.diaperDays, sleep: 0, sN: 0 });
+    cached = cache.get(cacheKey);
+    if (cached) { try { return JSON.parse(cached); } catch (ignore) {} }
+    var result;
+    if (!monthlyMode) {
+      // Short ranges read only the requested dates from raw A:G log rows.
+      result = { ok: true, daily: readChartRawDays_(startDate, endDate) };
+    } else {
+      // Long ranges use the Monthly tab; calculate only the unfinished current month from raw logs.
+      refreshClosedMonthSummaries_();
+      var monthly = readMonthlySummaries_(), current = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM');
+      var currentRows = readChartRawDays_(current + '-01', Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd'));
+      if (currentRows.length) {
+        var values = currentRows.map(function (r) { return [r.date, r.ml, r.bottles, 0, 0, r.pee, r.poop]; });
+        var a = monthlyAverage_(values);
+        monthly = monthly.filter(function (m) { return m.month !== current; });
+        monthly.push({ month: current, ml: a.milk, mlN: a.milkDays, pee: a.pee, poop: a.poop, dN: a.diaperDays, sleep: 0, sN: 0 });
+      }
+      result = { ok: true, monthly: monthly };
     }
-    return { ok: true, monthly: monthly };
+    cache.put(cacheKey, JSON.stringify(result), 120);
+    return result;
   });
 }
 
@@ -634,9 +646,18 @@ function readChartDays_(startDate,endDate){
   });
   out.sort(function(a,b){return a.date.localeCompare(b.date);});return out;
 }
+function normalizeMonthValue_(value){
+  if(value instanceof Date)return Utilities.formatDate(value,tz_(),'yyyy-MM');
+  var s=String(value||'').trim(),m=s.match(/^(\d{4})-(\d{1,2})$/);
+  if(m)return m[1]+'-'+('0'+m[2]).slice(-2);
+  m=s.match(/^(\d{1,2})[\/.-](\d{4})$/);
+  if(m)return m[2]+'-'+('0'+m[1]).slice(-2);
+  var parsed=Date.parse(s);
+  return isNaN(parsed)?'':Utilities.formatDate(new Date(parsed),tz_(),'yyyy-MM');
+}
 function readMonthlySummaries_(){
   var sh=monthlySummarySheet_(),last=sh.getLastRow();if(last<2)return [];
-  return sh.getRange(2,1,last-1,MONTHLY_SUMMARY_HEADERS.length).getValues().filter(function(r){return r[0];}).map(function(r){return {month:String(r[0]),ml:Number(r[1])||0,mlN:Number(r[2])||0,pee:Number(r[3])||0,poop:Number(r[4])||0,dN:Number(r[5])||0,sleep:Number(r[6])||0,sN:Number(r[7])||0};}).sort(function(a,b){return a.month.localeCompare(b.month);});
+  return sh.getRange(2,1,last-1,MONTHLY_SUMMARY_HEADERS.length).getValues().filter(function(r){return r[0];}).map(function(r){return {month:normalizeMonthValue_(r[0]),ml:Number(r[1])||0,mlN:Number(r[2])||0,pee:Number(r[3])||0,poop:Number(r[4])||0,dN:Number(r[5])||0,sleep:Number(r[6])||0,sN:Number(r[7])||0};}).filter(function(r){return /^\d{4}-\d{2}$/.test(r.month);}).sort(function(a,b){return a.month.localeCompare(b.month);});
 }
 
 /** Writes the per-day totals (columns H-N) and a chart on every month tab. */
