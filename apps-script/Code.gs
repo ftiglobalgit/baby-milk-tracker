@@ -53,7 +53,7 @@ function doGet(e) {
  * Set AUTO_UPDATE = false to always use the embedded page.
  */
 var AUTO_UPDATE = true;
-var API_VERSION = 1; // bump when the page needs new server functions
+var API_VERSION = 2; // scoped day sync and conflict-safe writes
 var PAGE_URL = 'https://raw.githubusercontent.com/ftiglobalgit/baby-milk-tracker/main/apps-script/page.html';
 
 var pageSrc_ = 'built-in';
@@ -96,14 +96,14 @@ function checkUpdate() {
 }
 
 /** Called from the web page with google.script.run. */
-function api_load(key, rev) {
+function api_load(key, rev, date) {
   if (key !== SECRET) return { ok: false, error: 'wrong key' };
-  return sync_([], [], rev);
+  return sync_([], [], rev, date);
 }
 
-function api_save(key, upserts, deletes, rev) {
+function api_save(key, upserts, deletes, rev, date) {
   if (key !== SECRET) return { ok: false, error: 'wrong key' };
-  return sync_(upserts || [], deletes || [], rev);
+  return sync_(upserts || [], deletes || [], rev, date);
 }
 
 /**
@@ -128,7 +128,7 @@ function onEdit(e) {
   try { if (e && e.range && monthKey_(e.range.getSheet().getName()) !== null) bumpRev_(); } catch (err) {}
 }
 
-function sync_(upserts, deletes, rev) {
+function sync_(upserts, deletes, rev, scopeDate) {
   return withLock_(function () {
     var changed = upserts.length > 0 || deletes.length > 0;
     if (!changed && rev && rev === rev_()) return { ok: true, unchanged: true, rev: rev };
@@ -136,9 +136,10 @@ function sync_(upserts, deletes, rev) {
       var touched = applyChanges_(upserts, deletes);
       var all = readAll_();
       rebuildSummaries_(all.rows, touched);
-      return { ok: true, rows: all.rows, rev: bumpRev_() };
+      var nextRev = bumpRev_();
+      return { ok: true, rows: scopeDate ? readDate_(scopeDate).rows : all.rows, rev: nextRev };
     }
-    return { ok: true, rows: readAll_().rows, rev: rev_() };
+    return { ok: true, rows: scopeDate ? readDate_(scopeDate).rows : readAll_().rows, rev: rev_() };
   });
 }
 
@@ -150,8 +151,8 @@ function doPost(e) {
   var body;
   try { body = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: 'bad json' }); }
   if (body.key !== SECRET) return json_({ ok: false, error: 'wrong key' });
-  if (body.action === 'load') return json_(sync_([], [], body.rev));
-  return json_(sync_(body.upserts || [], body.deletes || [], body.rev));
+  if (body.action === 'load') return json_(sync_([], [], body.rev, body.date));
+  return json_(sync_(body.upserts || [], body.deletes || [], body.rev, body.date));
 }
 
 function withLock_(fn) {
@@ -257,7 +258,7 @@ function readAll_() {
         sh.getRange(i + 2, COL.ml + 1).setValue(mlCell).setNumberFormat(APPROX_FORMAT);
       }
       var uid = String(r[COL.uid]);
-      where[uid] = { sheet: sh, row: i + 2 };
+      where[uid] = { sheet: sh, row: i + 2, updated: Number(r[COL.updated]) || 0 };
       rows.push({
         uid: uid,
         date: date,
@@ -276,46 +277,136 @@ function readAll_() {
   return { rows: rows, where: where };
 }
 
+const TOMBSTONE_SHEET = '_BoSipDeleted';
+
+function tombstoneSheet_() {
+  var ss = SpreadsheetApp.getActive();
+  var sh = ss.getSheetByName(TOMBSTONE_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(TOMBSTONE_SHEET);
+    sh.getRange(1, 1, 1, 3).setValues([['uid', 'updated', 'deletedAt']]).setFontWeight('bold');
+    sh.hideSheet();
+  }
+  return sh;
+}
+
+function tombstones_() {
+  var sh = tombstoneSheet_(), last = sh.getLastRow(), map = {};
+  if (last < 2) return { sheet: sh, map: map };
+  sh.getRange(2, 1, last - 1, 3).getValues().forEach(function (r, i) {
+    if (r[0] && Number(r[1]) > 0) map[String(r[0])] = { updated: Number(r[1]), row: i + 2 };
+  });
+  return { sheet: sh, map: map };
+}
+
+function putTombstone_(state, uid, updated) {
+  var old = state.map[uid];
+  var values = [[uid, updated, Date.now()]];
+  if (old) state.sheet.getRange(old.row, 1, 1, 3).setValues(values);
+  else {
+    var row = state.sheet.getLastRow() + 1;
+    state.sheet.getRange(row, 1, 1, 3).setValues(values);
+    state.map[uid] = { updated: updated, row: row };
+  }
+  state.map[uid] = { updated: updated, row: old ? old.row : state.sheet.getLastRow() };
+}
+
+function clearTombstone_(state, uid) {
+  var old = state.map[uid];
+  if (old) state.sheet.getRange(old.row, 1, 1, 3).clearContent();
+  delete state.map[uid];
+}
+
+/** Reads only one month tab and returns entries for one local calendar day. */
+function readDate_(iso) {
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(iso || '')) throw new Error('Invalid sync date');
+  var sh = SpreadsheetApp.getActive().getSheetByName(tabName_(iso));
+  if (!sh) return { rows: [] };
+  var n = dataRowCount_(sh);
+  if (!n) return { rows: [] };
+  var range = sh.getRange(2, 1, n, NCOL), values = range.getValues(), formats = range.getNumberFormats();
+  var rows = [], uidChanges = [], now = Date.now(), previous = new Date(iso + 'T00:00:00Z');
+  previous.setUTCDate(previous.getUTCDate() - 1);
+  var prevIso = previous.toISOString().slice(0, 10);
+  for (var i = 0; i < values.length; i++) {
+    var r = values[i], date = fromSheetDate_(r[COL.date]), type = String(r[COL.type]).trim();
+    if (!date || !type) continue;
+    var time = fromSheetTime_(r[COL.time]) || '12:00';
+    var end = fromSheetTime_(r[COL.end]);
+    var isPrevSleep = date === prevIso && classify_(type) === 'sleep' && end && end < time;
+    if (date !== iso && !isPrevSleep) continue;
+    if (!r[COL.uid]) { r[COL.uid] = Utilities.getUuid(); r[COL.updated] = now; uidChanges.push([i + 2, r[COL.uid], r[COL.updated]]); }
+    var mlCell = r[COL.ml], approx = /~/.test(String(formats[i][COL.ml]));
+    if (typeof mlCell === 'string' && /^\\s*~\\s*\\d+/.test(mlCell)) {
+      mlCell = Number(mlCell.replace(/[^\\d.]/g, '')); approx = true;
+      sh.getRange(i + 2, COL.ml + 1).setValue(mlCell).setNumberFormat(APPROX_FORMAT);
+    }
+    rows.push({ uid: String(r[COL.uid]), date: date, time: time, type: type, ml: Number(mlCell) || 0,
+      updated: Number(r[COL.updated]) || 0, end: end, approx: approx });
+  }
+  uidChanges.forEach(function (x) { sh.getRange(x[0], COL.uid + 1, 1, 2).setValues([[x[1], x[2]]]); });
+  return { rows: rows };
+}
+
 function isBottle_(type) { return classify_(type) === 'bottle'; }
 
 const APPROX_FORMAT = '"~"0';
 function mlFormat_(u) { return isBottle_(u.type) && u.approx ? APPROX_FORMAT : '0'; }
 
 function applyChanges_(upserts, deletes) {
-  var where = readAll_().where;
-  var toDelete = []; // {sheet, row}
-  var appends = {};  // tab name -> rows
-  var touched = {};  // month tabs whose summary must be rebuilt
-  function touch(iso) { touched[tabName_(iso)] = true; touched[tabName_(nextDay_(iso))] = true; } // + next day: sleep past midnight
-
+  var state = readAll_(), where = state.where, tomb = tombstones_();
+  var toDelete = [], appends = {}, touched = {};
+  function touch(iso) { touched[tabName_(iso)] = true; touched[tabName_(nextDay_(iso))] = true; }
   upserts.forEach(function (u) {
-    var row = [toSheetDate_(u.date), u.time, u.type, isBottle_(u.type) ? u.ml : '', u.uid, u.updated || Date.now(), u.end || ''];
-    var at = where[u.uid];
+    var uid = String(u.uid || ''), incoming = Number(u.updated) || Date.now();
+    if (!uid) return;
+    var deleted = tomb.map[uid];
+    if (deleted && deleted.updated >= incoming) return;
+    var at = where[uid];
+    if (at && at.updated > incoming) return;
+    if (deleted) clearTombstone_(tomb, uid);
+    var row = [toSheetDate_(u.date), u.time, u.type, isBottle_(u.type) ? u.ml : '', uid, incoming, u.end || ''];
     var target = tabName_(u.date);
     touch(u.date);
     if (at) touched[at.sheet.getName()] = true;
     if (at && at.sheet.getName() === target) {
       at.sheet.getRange(at.row, 1, 1, NCOL).setValues([row]);
       at.sheet.getRange(at.row, COL.ml + 1).setNumberFormat(mlFormat_(u));
+      at.updated = incoming;
     } else {
-      if (at) toDelete.push(at); // moved to another month
-      var a = (appends[target] = appends[target] || { date: u.date, rows: [], formats: [] });
+      if (at) toDelete.push(at);
+      var a = appends[target] = appends[target] || { date: u.date, rows: [], formats: [] };
       a.rows.push(row); a.formats.push([mlFormat_(u)]);
     }
   });
-  deletes.forEach(function (uid) { if (where[uid]) { toDelete.push(where[uid]); touched[where[uid].sheet.getName()] = true; } });
-  // A deleted sleep can reach into the first day of the next month.
-  Object.keys(touched).forEach(function (name) { var m = name.match(MONTH_TAB); if (m) touch(m[2] + '-' + ('0' + m[1]).slice(-2) + '-28'); });
-
-  // Remove deleted rows bottom-up within each tab (only columns A-F, the summary is rebuilt).
+  deletes.forEach(function (item) {
+    var uid = typeof item === 'string' ? item : String(item.uid || '');
+    if (!uid) return;
+    var incoming = typeof item === 'string' ? Date.now() : (Number(item.updated) || Date.now());
+    var at = where[uid], oldTomb = tomb.map[uid];
+    var latest = Math.max(at ? at.updated : 0, oldTomb ? oldTomb.updated : 0);
+    if (latest > incoming) return;
+    if (at) {
+      toDelete.push(at);
+      touched[at.sheet.getName()] = true;
+    }
+    putTombstone_(tomb, uid, incoming);
+  });
+  Object.keys(touched).forEach(function (name) {
+    var m = name.match(MONTH_TAB);
+    if (m) touch(m[2] + '-' + ('0' + m[1]).slice(-2) + '-28');
+  });
   var bySheet = {};
-  toDelete.forEach(function (d) { (bySheet[d.sheet.getName()] = bySheet[d.sheet.getName()] || { sheet: d.sheet, rows: [] }).rows.push(d.row); });
+  toDelete.forEach(function (d) {
+    var g = bySheet[d.sheet.getName()] = bySheet[d.sheet.getName()] || { sheet: d.sheet, rows: [] };
+    g.rows.push(d.row);
+  });
   Object.keys(bySheet).forEach(function (name) {
-    var g = bySheet[name];
-    var n = dataRowCount_(g.sheet);
+    var g = bySheet[name], n = dataRowCount_(g.sheet);
     var values = g.sheet.getRange(2, 1, n, NCOL).getValues();
     var mlFormats = g.sheet.getRange(2, COL.ml + 1, n, 1).getNumberFormats();
-    var drop = {}; g.rows.forEach(function (r) { drop[r - 2] = true; });
+    var drop = {};
+    g.rows.forEach(function (r) { drop[r - 2] = true; });
     var kept = values.filter(function (_, i) { return !drop[i]; });
     var keptFormats = mlFormats.filter(function (_, i) { return !drop[i]; });
     g.sheet.getRange(2, 1, n, NCOL).clearContent();
@@ -324,18 +415,13 @@ function applyChanges_(upserts, deletes) {
       g.sheet.getRange(2, COL.ml + 1, kept.length, 1).setNumberFormats(keptFormats);
     }
   });
-
   Object.keys(appends).forEach(function (name) {
-    var sh = tabFor_(appends[name].date);
-    var rows = appends[name].rows;
-    var start = dataRowCount_(sh) + 2;
+    var sh = tabFor_(appends[name].date), rows = appends[name].rows, start = dataRowCount_(sh) + 2;
     sh.getRange(start, 2, rows.length, 1).setNumberFormat('@');
     sh.getRange(start, 7, rows.length, 1).setNumberFormat('@');
     sh.getRange(start, 1, rows.length, NCOL).setValues(rows);
     sh.getRange(start, COL.ml + 1, rows.length, 1).setNumberFormats(appends[name].formats);
   });
-
-  // Keep each changed tab's entries in time order.
   monthTabs_().forEach(function (sh) {
     if (!touched[sh.getName()]) return;
     var n = dataRowCount_(sh);
@@ -343,7 +429,6 @@ function applyChanges_(upserts, deletes) {
   });
   return touched;
 }
-
 /** "2h40", "14h", "0h25" like the Keep notes. */
 function keepTime_(hhmm) {
   var p = hhmm.split(':');
