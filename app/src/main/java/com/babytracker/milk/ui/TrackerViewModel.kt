@@ -23,6 +23,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -67,6 +69,7 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
     private val sheetSync = SheetSync(db, settings)
 
     val selectedDate = MutableStateFlow(LocalDate.now())
+    init { viewModelScope.launch { selectedDate.drop(1).distinctUntilChanged().collect { syncNow(it) } } }
     val chartDays = MutableStateFlow(7)
     companion object { const val MONTHLY = 0 }
     val sync = MutableStateFlow(SyncState(settings.configured, lastSync = settings.lastSync))
@@ -186,15 +189,15 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
         syncJob = viewModelScope.launch { delay(1_500); runSync() }
     }
 
-    fun syncNow() {
-        if (!settings.configured || sync.value.running) return
+    fun syncNow(date: LocalDate = selectedDate.value) {
+        if (!settings.configured || sync.value.running) { if (sync.value.running) syncAgain = true; return }
         syncJob?.cancel()
-        syncJob = viewModelScope.launch { runSync() }
+        syncJob = viewModelScope.launch { runSync(date) }
     }
 
-    private suspend fun runSync() {
+    private suspend fun runSync(date: LocalDate = selectedDate.value) {
         sync.value = sync.value.copy(running = true, error = null)
-        val err = try { sheetSync.sync(); null }
+        val err = try { sheetSync.sync(date, zone); null }
             catch (e: kotlinx.coroutines.CancellationException) { sync.value = sync.value.copy(running = false); throw e }
             catch (e: Exception) { e.message ?: e.toString() }
         sync.value = SyncState(settings.configured, running = false, lastSync = settings.lastSync, error = err)
