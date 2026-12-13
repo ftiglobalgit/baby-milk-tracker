@@ -160,6 +160,8 @@ class SyncSettings(context: Context) {
     var rev: String
         get() = prefs.getString("rev", "") ?: ""
         set(v) = prefs.edit().putString("rev", v).apply()
+    fun revFor(date: LocalDate): String = prefs.getString("rev_${date}", "") ?: ""
+    fun setRevFor(date: LocalDate, value: String) { prefs.edit().putString("rev_${date}", value).apply() }
     var lastSync: Long
         get() = prefs.getLong("lastSync", 0)
         set(v) = prefs.edit().putLong("lastSync", v).apply()
@@ -176,19 +178,23 @@ class SyncException(message: String) : Exception(message)
  */
 class SheetSync(private val db: AppDatabase, private val settings: SyncSettings) {
 
-    suspend fun sync(zone: ZoneId = ZoneId.systemDefault()): Int = withContext(Dispatchers.IO) {
+    suspend fun sync(date: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): Int = withContext(Dispatchers.IO) {
         if (!settings.configured) throw SyncException("Google Sheet is not set up")
         val fDao = db.feedingDao(); val dDao = db.diaperDao(); val sDao = db.sleepDao(); val pDao = db.prepDao()
-        val dirtyF = fDao.dirty(); val dirtyD = dDao.dirty(); val dirtyS = sDao.dirty(); val dirtyP = pDao.dirty()
-
+        val from = date.atStartOfDay(zone).toInstant().toEpochMilli()
+        val to = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        fun inDate(ts: Long) = Instant.ofEpochMilli(ts).atZone(zone).toLocalDate() == date
+        val dirtyF = fDao.dirty().filter { inDate(it.timestamp) }
+        val dirtyD = dDao.dirty().filter { inDate(it.timestamp) }
+        val dirtyS = sDao.dirty().filter { inDate(it.start) || (it.start < from && (it.end == null || it.end > from)) }
+        val dirtyP = pDao.dirty().filter { inDate(it.timestamp) }
         val upserts = JSONArray(); val deletes = JSONArray()
-        dirtyF.forEach { if (it.deleted) deletes.put(it.uid) else upserts.put(SheetMapper.row(it, zone).toJson()) }
-        dirtyD.forEach { if (it.deleted) deletes.put(it.uid) else upserts.put(SheetMapper.row(it, zone).toJson()) }
-        dirtyS.forEach { if (it.deleted) deletes.put(it.uid) else upserts.put(SheetMapper.row(it, zone).toJson()) }
-        dirtyP.forEach { if (it.deleted) deletes.put(it.uid) else upserts.put(SheetMapper.row(it, zone).toJson()) }
+        dirtyF.forEach { if (it.deleted) deletes.put(JSONObject().put("uid", it.uid).put("updated", it.updatedAt)) else upserts.put(SheetMapper.row(it, zone).toJson()) }
+        dirtyD.forEach { if (it.deleted) deletes.put(JSONObject().put("uid", it.uid).put("updated", it.updatedAt)) else upserts.put(SheetMapper.row(it, zone).toJson()) }
+        dirtyS.forEach { if (it.deleted) deletes.put(JSONObject().put("uid", it.uid).put("updated", it.updatedAt)) else upserts.put(SheetMapper.row(it, zone).toJson()) }
+        dirtyP.forEach { if (it.deleted) deletes.put(JSONObject().put("uid", it.uid).put("updated", it.updatedAt)) else upserts.put(SheetMapper.row(it, zone).toJson()) }
         val body = JSONObject().put("key", settings.key).put("upserts", upserts).put("deletes", deletes)
-            .put("rev", settings.rev)
-
+            .put("rev", settings.revFor(date)).put("date", date.toString())
         val response = post(settings.url, body.toString())
         val json = runCatching { JSONObject(response) }.getOrElse {
             throw SyncException("Unexpected reply. Check the URL and that the script is deployed with access \"Anyone\".")
@@ -199,54 +205,48 @@ class SheetSync(private val db: AppDatabase, private val settings: SyncSettings)
             return@withContext -1
         }
         val rows = json.getJSONArray("rows").let { a -> (0 until a.length()).map { SheetRow.fromJson(a.getJSONObject(it)) } }
-
         db.withTransaction {
             val sentF = dirtyF.associateBy { it.uid }; val sentD = dirtyD.associateBy { it.uid }
-            val sentS = dirtyS.associateBy { it.uid }
+            val sentS = dirtyS.associateBy { it.uid }; val sentP = dirtyP.associateBy { it.uid }
             val localF = fDao.all().associateBy { it.uid }; val localD = dDao.all().associateBy { it.uid }
-            val localS = sDao.all().associateBy { it.uid }
-            val sentP = dirtyP.associateBy { it.uid }
-            val localP = pDao.all().associateBy { it.uid }
-            // A row is "still dirty" if it changed again after we read it for sending.
-            fun keepF(f: Feeding?) = f != null && f.dirty && sentF[f.uid]?.updatedAt != f.updatedAt
-            fun keepD(d: Diaper?) = d != null && d.dirty && sentD[d.uid]?.updatedAt != d.updatedAt
+            val localS = sDao.all().associateBy { it.uid }; val localP = pDao.all().associateBy { it.uid }
+            fun keepF(x: Feeding?) = x != null && x.dirty && sentF[x.uid]?.updatedAt != x.updatedAt
+            fun keepD(x: Diaper?) = x != null && x.dirty && sentD[x.uid]?.updatedAt != x.updatedAt
             fun keepS(x: Sleep?) = x != null && x.dirty && sentS[x.uid]?.updatedAt != x.updatedAt
             fun keepP(x: MilkPrep?) = x != null && x.dirty && sentP[x.uid]?.updatedAt != x.updatedAt
-
             val serverUids = HashSet<String>()
             for (r in rows) {
                 serverUids += r.uid
-                when (val p = SheetMapper.parse(r, zone)) {
+                when (val parsed = SheetMapper.parse(r, zone)) {
                     is SheetMapper.AsFeeding -> {
                         val local = localF[r.uid]
-                        if (!keepF(local)) fDao.upsert(p.f.copy(id = local?.id ?: 0))
+                        if (!keepF(local)) fDao.upsert(parsed.f.copy(id = local?.id ?: 0))
                     }
                     is SheetMapper.AsDiaper -> {
                         val local = localD[r.uid]
-                        if (!keepD(local)) dDao.upsert(p.d.copy(id = local?.id ?: 0))
+                        if (!keepD(local)) dDao.upsert(parsed.d.copy(id = local?.id ?: 0))
                     }
                     is SheetMapper.AsSleep -> {
                         val local = localS[r.uid]
-                        if (!keepS(local)) sDao.upsert(p.s.copy(id = local?.id ?: 0))
+                        if (!keepS(local)) sDao.upsert(parsed.s.copy(id = local?.id ?: 0))
                     }
                     is SheetMapper.AsPrep -> {
                         val local = localP[r.uid]
-                        if (!keepP(local)) pDao.upsert(p.p.copy(id = local?.id ?: 0))
+                        if (!keepP(local)) pDao.upsert(parsed.p.copy(id = local?.id ?: 0))
                     }
                     null -> Unit
                 }
             }
-            // Anything not in the sheet was deleted there (or our delete went through).
-            localF.values.filter { it.uid !in serverUids && !keepF(it) && (it.uid in sentF || !it.dirty) }
+            localF.values.filter { inDate(it.timestamp) && it.uid !in serverUids && !keepF(it) && (it.uid in sentF || !it.dirty) }
                 .forEach { fDao.hardDelete(it.id) }
-            localD.values.filter { it.uid !in serverUids && !keepD(it) && (it.uid in sentD || !it.dirty) }
+            localD.values.filter { inDate(it.timestamp) && it.uid !in serverUids && !keepD(it) && (it.uid in sentD || !it.dirty) }
                 .forEach { dDao.hardDelete(it.id) }
-            localS.values.filter { it.uid !in serverUids && !keepS(it) && (it.uid in sentS || !it.dirty) }
+            localS.values.filter { it.start < to && (it.end == null || it.end > from) && it.uid !in serverUids && !keepS(it) && (it.uid in sentS || !it.dirty) }
                 .forEach { sDao.hardDelete(it.id) }
-            localP.values.filter { it.uid !in serverUids && !keepP(it) && (it.uid in sentP || !it.dirty) }
+            localP.values.filter { inDate(it.timestamp) && it.uid !in serverUids && !keepP(it) && (it.uid in sentP || !it.dirty) }
                 .forEach { pDao.hardDelete(it.id) }
         }
-        settings.rev = json.optString("rev", "")
+        settings.setRevFor(date, json.optString("rev", ""))
         settings.lastSync = System.currentTimeMillis()
         rows.size
     }
