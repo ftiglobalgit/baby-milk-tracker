@@ -119,7 +119,7 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
             YEAR -> toDate.withDayOfMonth(1).withMonth(1)
             90 -> toDate.withDayOfMonth(1).minusMonths(2)
             30 -> toDate.withDayOfMonth(1)
-            else -> toDate.minusDays(days - 1L)
+            else -> toDate.minusDays(if (days == 7) 6L else 14L)
         }
         val from = startOfDay(fromDate, zone)
         val to = startOfDay(toDate.plusDays(1), zone)
@@ -138,7 +138,7 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
                 YEAR -> today.withDayOfMonth(1).withMonth(1)
                 90 -> today.withDayOfMonth(1).minusMonths(2)
                 30 -> today.withDayOfMonth(1)
-                else -> today.minusDays(days - 1L)
+                else -> today.minusDays(if (days == 7) 6L else 14L)
             }
             runCatching {
                 val data = sheetSync.chartData(from, today, zone)
