@@ -134,8 +134,8 @@ function api_chart(key, startDate, endDate, includeMonthly) {
   if (key !== SECRET) return { ok: false, error: 'wrong key' };
   return withLock_(function () {
     // Daily ranges read only the requested dates from the relevant M_YYYY tabs.
-    var daily = readChartRawDays_(startDate, endDate);
-    if (includeMonthly === false) return { ok: true, daily: daily };
+    if (includeMonthly === false) return { ok: true, daily: readChartRawDays_(startDate, endDate) };
+    // Long ranges use the Monthly tab; only the unfinished current month is read from raw rows.
     refreshClosedMonthSummaries_();
     var monthly = readMonthlySummaries_(), current = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM');
     var currentRows = readChartRawDays_(current + '-01', Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd'));
@@ -145,7 +145,7 @@ function api_chart(key, startDate, endDate, includeMonthly) {
       monthly = monthly.filter(function (m) { return m.month !== current; });
       monthly.push({ month: current, ml: a.milk, mlN: a.milkDays, pee: a.pee, poop: a.poop, dN: a.diaperDays, sleep: 0, sN: 0 });
     }
-    return { ok: true, daily: daily, monthly: monthly };
+    return { ok: true, monthly: monthly };
   });
 }
 
