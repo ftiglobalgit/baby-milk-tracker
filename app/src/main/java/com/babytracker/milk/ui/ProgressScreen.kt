@@ -53,6 +53,15 @@ fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
     val remoteStats by vm.chartHistory.collectAsStateWithLifecycle()
     val stats = remoteStats ?: localStats
     val range by vm.chartDays.collectAsStateWithLifecycle()
+    val today = java.time.LocalDate.now()
+    val chartStats = when (range) {
+        7, 15 -> stats.filter { !it.date.isBefore(today.minusDays(range - 1L)) && !it.date.isAfter(today) }
+        30 -> (1..today.lengthOfMonth()).map { day ->
+            val date = today.withDayOfMonth(1).plusDays(day - 1L)
+            stats.firstOrNull { it.date == date } ?: DayStat(date, totalMl = 0, feedings = 0, pee = 0, poop = 0, sleepMinutes = 0)
+        }
+        else -> stats
+    }
 
     val loggedDays = stats.filter { it.feedings > 0 }
     val avg = if (loggedDays.isEmpty()) 0 else loggedDays.sumOf { it.totalMl } / loggedDays.size
@@ -90,10 +99,7 @@ fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
                 )
                 Spacer(Modifier.height(12.dp))
                 BarChart(
-                    stats = if (range == 30) (1..java.time.YearMonth.now().lengthOfMonth()).map { day ->
-                        val date = java.time.LocalDate.now().withDayOfMonth(1).plusDays(day - 1L)
-                        stats.firstOrNull { it.date == date } ?: DayStat(date, totalMl = 0, feedings = 0, pee = 0, poop = 0, sleepMinutes = 0)
-                    } else stats,
+                    stats = chartStats,
                     series = listOf(MaterialTheme.colorScheme.primary to { s: DayStat -> s.totalMl }),
                     average = avg.takeIf { it > 0 },
                     showValues = stats.size <= 14,
@@ -124,7 +130,7 @@ fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(12.dp))
                 BarChart(
-                    stats = stats,
+                    stats = chartStats,
                     series = listOf(PeeColor to { s: DayStat -> s.pee }, PoopColor to { s: DayStat -> s.poop }),
                     average = null,
                     showValues = stats.size <= 14,
@@ -141,7 +147,7 @@ fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(12.dp))
                 BarChart(
-                    stats = stats,
+                    stats = chartStats,
                     series = listOf(SleepColor to { s: DayStat -> s.sleepMinutes }),
                     average = avgSleep.takeIf { it > 0 },
                     showValues = stats.size <= 14,
