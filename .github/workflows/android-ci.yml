@@ -4,13 +4,19 @@ on:
   workflow_dispatch:
   push:
     branches:
+      - main
       - feature/scoped-sync-conflict-protection
+      - feature/publish-android-updates
+    paths-ignore:
+      - 'dist/BoSip.apk'
+      - 'dist/version.json'
   pull_request:
     branches:
       - main
 
 permissions:
-  contents: read
+  contents: write
+  pull-requests: write
 
 jobs:
   test-and-build:
@@ -48,9 +54,41 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: BoSip-4.0.3-APKs
+          name: BoSip-${{ github.ref == 'refs/heads/main' && 'release' || 'build' }}-APKs
           path: |
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish Android update to main
+        if: success() && github.ref == 'refs/heads/main'
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk dist/BoSip.apk
+          cat > dist/version.json <<'EOF'
+          {
+            "versionCode": 14,
+            "versionName": "4.0.3",
+            "apk": "https://github.com/ftiglobalgit/baby-milk-tracker/raw/main/dist/BoSip.apk",
+            "notes": "Cải thiện đồng bộ nhiều thiết bị, xử lý xung đột khi offline và tự đồng bộ nền. Tối ưu tải dữ liệu theo ngày."
+          }
+          EOF
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dist/BoSip.apk dist/version.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish Android app 4.0.3"
+            git push
+          fi
+
+  auto-merge:
+    if: github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main'
+    needs: test-and-build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Merge PR after successful tests and build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPOSITORY: ${{ github.repository }}
+        run: gh pr merge "$PR_NUMBER" --repo "$REPOSITORY" --squash --delete-branch
