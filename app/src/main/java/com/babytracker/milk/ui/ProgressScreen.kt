@@ -70,8 +70,8 @@ fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
             FilterChip(selected = range == TrackerViewModel.MONTHLY, onClick = { vm.chartDays.value = TrackerViewModel.MONTHLY },
                 label = { Text(t.monthly) })
         }
-        if (range == TrackerViewModel.MONTHLY) {
-            MonthlyCharts(stats)
+        if (range == 90 || range == TrackerViewModel.MONTHLY) {
+            MonthlyCharts(stats, preAggregated = remoteStats != null)
             return@Column
         }
 
@@ -153,20 +153,19 @@ private fun tenths(v: Int) = if (v % 10 == 0) "${v / 10}" else "%.1f".format(v /
 
 /** One bar per calendar month: the average day of that month. */
 @Composable
-private fun MonthlyCharts(daily: List<DayStat>) {
+private fun MonthlyCharts(months: List<DayStat>, preAggregated: Boolean) {
     val t = LocalStrings.current
-    val months = monthlyAverages(daily)
-    if (months.none { it.mlDays > 0 || it.diaperDays > 0 }) {
+    if (months.none { it.totalMl > 0 || it.pee > 0 || it.poop > 0 || it.sleepMinutes > 0 }) {
         Text(t.noMonthData, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
-    // Reuse the day chart: one "day" per month, dated the 1st, holding that month's averages.
-    val bars = months.map {
+    // Remote rows are already monthly averages; local Room fallback still needs aggregation.
+    val bars = if (preAggregated) months.sortedBy { it.date } else monthlyAverages(months).map {
         DayStat(it.month.atDay(1), totalMl = it.avgMl, feedings = it.mlDays, pee = it.avgPee10, poop = it.avgPoop10,
             sleepMinutes = it.avgSleep)
     }
-    val cur = months.last()
-    val curName = cur.month.atDay(1).format(monthLabel)
+    val cur = bars.last()
+    val curName = cur.date.format(monthLabel)
     val note = @Composable { text: String ->
         Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -175,7 +174,7 @@ private fun MonthlyCharts(daily: List<DayStat>) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             Text(t.milkByMonth, style = MaterialTheme.typography.titleMedium)
-            note(t.monthNote(curName, "${cur.avgMl} ml", cur.mlDays))
+            note(t.monthNote(curName, "${cur.totalMl} ml", cur.feedings))
             Spacer(Modifier.height(12.dp))
             BarChart(bars, listOf(MaterialTheme.colorScheme.primary to { s: DayStat -> s.totalMl }), null, true, xLabel = xLabel)
         }
@@ -187,10 +186,20 @@ private fun MonthlyCharts(daily: List<DayStat>) {
                 Legend(t.pee, PeeColor)
                 Legend(t.poop, PoopColor)
             }
-            note(t.monthNote(curName, "${tenths(cur.avgPee10)} ${t.pee.lowercase()}, ${tenths(cur.avgPoop10)} ${t.poop.lowercase()}", cur.diaperDays))
+            note(if (preAggregated) "$curName · ${cur.pee} ${t.pee.lowercase()}, ${cur.poop} ${t.poop.lowercase()}" else "$curName · ${tenths(cur.pee)} ${t.pee.lowercase()}, ${tenths(cur.poop)} ${t.poop.lowercase()}")
             Spacer(Modifier.height(12.dp))
             BarChart(bars, listOf(PeeColor to { s: DayStat -> s.pee }, PoopColor to { s: DayStat -> s.poop }), null, true,
-                format = ::tenths, xLabel = xLabel)
+                format = if (preAggregated) ({ it.toString() }) else ::tenths, xLabel = xLabel)
+        }
+    }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Text(t.sleepPerDay, style = MaterialTheme.typography.titleMedium)
+            note("$curName · ${durationText(cur.sleepMinutes)}")
+            Spacer(Modifier.height(12.dp))
+            BarChart(bars, listOf(SleepColor to { s: DayStat -> s.sleepMinutes }), null, true,
+                format = { durationText(it) }, axisFormat = { if (it % 60 == 0) "${it / 60}h" else "%.1fh".format(it / 60f) },
+                hours = true, xLabel = xLabel)
         }
     }
 }
