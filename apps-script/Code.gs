@@ -179,6 +179,7 @@ function doPost(e) {
   try { body = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: 'bad json' }); }
   if (body.key !== SECRET) return json_({ ok: false, error: 'wrong key' });
   if (body.action === 'load') return json_(sync_([], [], body.rev, body.date));
+  if (body.action === 'chart') return json_(api_chart(body.key, body.startDate, body.endDate));
   return json_(sync_(body.upserts || [], body.deletes || [], body.rev, body.date));
 }
 
