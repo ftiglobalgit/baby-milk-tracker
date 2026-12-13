@@ -58,3 +58,17 @@ test("month routing handles month boundaries", () => {
   assert.equal(sandbox.tabName_("2026-12-13"), "12_2026");
   assert.equal(sandbox.tabName_("2026-11-30"), "11_2026");
 });
+
+
+test("monthly averages use only days with a matching category recorded", () => {
+  const rows = [
+    ["2026-11-01", 400, 2, 0, 2, 1, 0],
+    ["2026-11-02", 600, 3, 0, 0, 0, 0],
+    ["2026-11-03", 0, 0, 0, 1, 0, 1],
+    ["2026-11-04", 0, 0, 0, 0, 0, 0],
+  ];
+  const result = sandbox.monthlyAverage_(rows);
+  assert.deepEqual(JSON.parse(JSON.stringify(result)), {
+    milk: 500, milkDays: 2, pee: 1, poop: 1, diaperDays: 2, sleep: 90, sleepDays: 2
+  });
+});
