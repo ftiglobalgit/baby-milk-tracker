@@ -70,8 +70,12 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
     private val sheetSync = SheetSync(db, settings)
 
     val selectedDate = MutableStateFlow(LocalDate.now())
-    init { viewModelScope.launch { selectedDate.drop(1).distinctUntilChanged().collect { syncNow(it) } } }
+    init {
+        viewModelScope.launch { selectedDate.drop(1).distinctUntilChanged().collect { syncNow(it) } }
+        viewModelScope.launch { chartDays.distinctUntilChanged().collect { loadChartHistory(it) } }
+    }
     val chartDays = MutableStateFlow(7)
+    val chartHistory = MutableStateFlow<List<DayStat>?>(null)
     companion object { const val MONTHLY = 0 }
     val sync = MutableStateFlow(SyncState(settings.configured, lastSync = settings.lastSync))
     /** Text shared from Google Keep into the app, waiting on the import screen. */
@@ -107,7 +111,7 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DayState(LocalDate.now()))
 
-    val history: StateFlow<List<DayStat>> = chartDays.flatMapLatest { days ->
+    private val localHistory: StateFlow<List<DayStat>> = chartDays.flatMapLatest { days ->
         val toDate = LocalDate.now()
         // days == MONTHLY: the last 12 calendar months, averaged per month on the chart
         val fromDate = if (days == MONTHLY) toDate.withDayOfMonth(1).minusMonths(11) else toDate.minusDays(days - 1L)
@@ -117,6 +121,19 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
             dailyStats(f, d, s, fromDate, toDate, zone)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private fun loadChartHistory(days: Int) {
+        if (!settings.configured) { chartHistory.value = null; return }
+        viewModelScope.launch {
+            val today = LocalDate.now()
+            val from = if (days == MONTHLY) today.withDayOfMonth(1).minusMonths(11) else today.minusDays(days - 1L)
+            runCatching {
+                val data = sheetSync.chartData(from, today, zone)
+                if (days == MONTHLY) data.monthly else data.daily
+            }.onSuccess { chartHistory.value = it }
+        }
+    }
+
 
     fun previousDay() { selectedDate.value = selectedDate.value.minusDays(1) }
     fun nextDay() {
@@ -210,6 +227,7 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
                 catch (e: Exception) { e.message ?: e.toString() }
             sync.value = SyncState(settings.configured, running = false, lastSync = settings.lastSync, error = lastError)
         }
+        if (lastError == null) loadChartHistory(chartDays.value)
     }
 
     fun saveSyncSettings(url: String, key: String) {
