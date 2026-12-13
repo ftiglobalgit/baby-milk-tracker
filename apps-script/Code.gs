@@ -101,9 +101,9 @@ function api_load(key, rev, date) {
   return sync_([], [], rev, date);
 }
 
-function api_save(key, upserts, deletes, rev, date) {
+function api_save(key, upserts, deletes, date) {
   if (key !== SECRET) return { ok: false, error: 'wrong key' };
-  return sync_(upserts || [], deletes || [], rev, date);
+  return sync_(upserts || [], deletes || [], '', date);
 }
 
 /**
