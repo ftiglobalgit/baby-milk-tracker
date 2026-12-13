@@ -132,7 +132,7 @@ function readChartRawDays_(startDate, endDate) {
         if (!date || !type) return;
         var day = byDate[date] || (byDate[date] = { date: date, ml: 0, bottles: 0, sleep: 0, pee: 0, poop: 0 });
         var kind = classify_(type);
-        if (kind === 'bottle') { day.ml += Number(r[COL.ml]) || 0; day.bottles++; }
+        if (kind === 'bottle') { var amount = r[COL.ml]; day.ml += typeof amount === 'string' ? (Number(amount.replace(/[^0-9.]/g, '')) || 0) : (Number(amount) || 0); day.bottles++; }
         else if (kind === 'pee') day.pee++;
         else if (kind === 'poop') day.poop++;
         else if (kind === 'both') { day.pee++; day.poop++; }
