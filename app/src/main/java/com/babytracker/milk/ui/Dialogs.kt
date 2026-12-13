@@ -242,17 +242,21 @@ fun WakeDialog(initial: Sleep, onDismiss: () -> Unit, onSave: (Sleep) -> Unit, o
         if (c.isBefore(s)) c = c.plusDays(1)
         c.toInstant().toEpochMilli()
     }
+    val now = System.currentTimeMillis()
+    val validWakeTime = realEnd <= now
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(t.wokeAt) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                TimeField(t.wokeAt, end) { end = it }
+                TimeField(t.wokeAt, end, maxTimestamp = now) { end = it }
                 Text(t.fellAsleepEntry + " " + formatTime(initial.start) + " · " + durationText(((realEnd - initial.start) / 60_000).toInt()),
                     style = MaterialTheme.typography.bodyMedium)
+                if (!validWakeTime) Text("Wake-up time cannot be in the future", color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall)
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(initial.copy(end = realEnd)) }) { Text(t.save) } },
+        confirmButton = { TextButton(enabled = validWakeTime, onClick = { onSave(initial.copy(end = realEnd)) }) { Text(t.save) } },
         dismissButton = { DialogDismiss(onDelete, onDismiss) },
     )
 }
@@ -271,7 +275,7 @@ private fun DialogDismiss(onDelete: (() -> Unit)?, onDismiss: () -> Unit) {
 /** Shows a time and lets the parent change hour/minute (the date stays the same). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TimeField(label: String, timestamp: Long, onChange: (Long) -> Unit) {
+private fun TimeField(label: String, timestamp: Long, maxTimestamp: Long? = null, onChange: (Long) -> Unit) {
     val t = LocalStrings.current
     var picking by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -286,11 +290,12 @@ private fun TimeField(label: String, timestamp: Long, onChange: (Long) -> Unit) 
             onDismissRequest = { picking = false },
             text = { TimePicker(state = state) },
             confirmButton = {
-                TextButton(onClick = {
-                    val updated = dt.withHour(state.hour).withMinute(state.minute).withSecond(0).withNano(0)
-                    onChange(updated.toInstant().toEpochMilli())
-                    picking = false
-                }) { Text(t.ok) }
+                val selectedTime = dt.withHour(state.hour).withMinute(state.minute).withSecond(0).withNano(0).toInstant().toEpochMilli()
+                TextButton(enabled = maxTimestamp == null || selectedTime <= maxTimestamp,
+                    onClick = {
+                        onChange(selectedTime)
+                        picking = false
+                    }) { Text(t.ok) }
             },
             dismissButton = { TextButton(onClick = { picking = false }) { Text(t.cancel) } },
         )
