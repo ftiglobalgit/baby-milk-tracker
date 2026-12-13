@@ -72,7 +72,7 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
     val selectedDate = MutableStateFlow(LocalDate.now())
     val chartDays = MutableStateFlow(7)
     val chartHistory = MutableStateFlow<List<DayStat>?>(null)
-    companion object { const val MONTHLY = 0 }
+    companion object { const val YEAR = 0 }
     init {
         viewModelScope.launch { selectedDate.drop(1).distinctUntilChanged().collect { syncNow(it) } }
         viewModelScope.launch { chartDays.collect { loadChartHistory(it) } }
@@ -113,10 +113,11 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
 
     val history: StateFlow<List<DayStat>> = chartDays.flatMapLatest { days ->
         val toDate = LocalDate.now()
-        // days == MONTHLY: the last 12 calendar months, averaged per month on the chart
+        // 30 = one rolling calendar month; 90 = three calendar months; YEAR = twelve calendar months.
         val fromDate = when (days) {
-            MONTHLY -> toDate.withDayOfMonth(1).minusMonths(11)
-            90 -> toDate.minusMonths(2).withDayOfMonth(1)
+            YEAR -> toDate.withDayOfMonth(1).minusMonths(11)
+            90 -> toDate.withDayOfMonth(1).minusMonths(2)
+            30 -> toDate.minusMonths(1)
             else -> toDate.minusDays(days - 1L)
         }
         val from = startOfDay(fromDate, zone)
@@ -132,13 +133,14 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val today = LocalDate.now()
             val from = when (days) {
-                MONTHLY -> today.withDayOfMonth(1).minusMonths(11)
-                90 -> today.minusMonths(2).withDayOfMonth(1)
+                YEAR -> today.withDayOfMonth(1).minusMonths(11)
+                90 -> today.withDayOfMonth(1).minusMonths(2)
+                30 -> today.minusMonths(1)
                 else -> today.minusDays(days - 1L)
             }
             runCatching {
                 val data = sheetSync.chartData(from, today, zone)
-                if (days == 90 || days == MONTHLY) data.monthly.filter { !it.date.isBefore(from) && !it.date.isAfter(today) }
+                if (days == 90 || days == YEAR) data.monthly.filter { !it.date.isBefore(from) && !it.date.isAfter(today) }
                 else data.daily
             }.onSuccess { chartHistory.value = it }
         }
