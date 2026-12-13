@@ -189,7 +189,9 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
         syncJob = viewModelScope.launch { delay(1_500); runPendingSyncs() }
     }
 
-    fun syncNow(date: LocalDate = selectedDate.value) {
+    fun syncNow() = syncNow(selectedDate.value)
+
+    fun syncNow(date: LocalDate) {
         if (!settings.configured) return
         pendingSyncDates += date
         if (sync.value.running) return
