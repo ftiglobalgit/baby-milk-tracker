@@ -125,46 +125,47 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
     fun goToToday() { selectedDate.value = LocalDate.now() }
 
     private fun Long.toMinute() = this - this % 60_000
+    private fun dateOf(timestamp: Long): LocalDate = java.time.Instant.ofEpochMilli(timestamp).atZone(zone).toLocalDate()
 
     fun saveFeeding(feeding: Feeding) = viewModelScope.launch {
         feedingDao.upsert(feeding.copy(timestamp = feeding.timestamp.toMinute(),
             updatedAt = System.currentTimeMillis(), dirty = true))
-        syncSoon()
+        syncSoon(dateOf(feeding.timestamp))
     }
     fun deleteFeeding(feeding: Feeding) = viewModelScope.launch {
         if (settings.configured) feedingDao.update(feeding.copy(deleted = true, dirty = true, updatedAt = System.currentTimeMillis()))
         else feedingDao.hardDelete(feeding.id)
-        syncSoon()
+        syncSoon(dateOf(feeding.timestamp))
     }
     fun saveDiaper(diaper: Diaper) = viewModelScope.launch {
         diaperDao.upsert(diaper.copy(timestamp = diaper.timestamp.toMinute(),
             updatedAt = System.currentTimeMillis(), dirty = true))
-        syncSoon()
+        syncSoon(dateOf(diaper.timestamp))
     }
     fun deleteDiaper(diaper: Diaper) = viewModelScope.launch {
         if (settings.configured) diaperDao.update(diaper.copy(deleted = true, dirty = true, updatedAt = System.currentTimeMillis()))
         else diaperDao.hardDelete(diaper.id)
-        syncSoon()
+        syncSoon(dateOf(diaper.timestamp))
     }
 
     fun saveSleep(sleep: Sleep) = viewModelScope.launch {
         sleepDao.upsert(sleep.copy(start = sleep.start.toMinute(), end = sleep.end?.toMinute(),
             updatedAt = System.currentTimeMillis(), dirty = true))
-        syncSoon()
+        syncSoon(dateOf(sleep.start))
     }
     fun deleteSleep(sleep: Sleep) = viewModelScope.launch {
         if (settings.configured) sleepDao.update(sleep.copy(deleted = true, dirty = true, updatedAt = System.currentTimeMillis()))
         else sleepDao.hardDelete(sleep.id)
-        syncSoon()
+        syncSoon(dateOf(sleep.start))
     }
     fun savePrep(prep: MilkPrep) = viewModelScope.launch {
         prepDao.upsert(prep.copy(timestamp = prep.timestamp.toMinute(), updatedAt = System.currentTimeMillis(), dirty = true))
-        syncSoon()
+        syncSoon(dateOf(prep.timestamp))
     }
     fun deletePrep(prep: MilkPrep) = viewModelScope.launch {
         if (settings.configured) prepDao.update(prep.copy(deleted = true, dirty = true, updatedAt = System.currentTimeMillis()))
         else prepDao.hardDelete(prep.id)
-        syncSoon()
+        syncSoon(dateOf(prep.timestamp))
     }
     fun preparedNow() = savePrep(MilkPrep(timestamp = System.currentTimeMillis()))
     fun setTouched(prep: MilkPrep, touched: Boolean) =
@@ -181,17 +182,19 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Waits a moment so several quick edits go out in one request. */
     private var syncAgain = false
+    private var pendingSyncDate: LocalDate? = null
 
-    private fun syncSoon() {
+    private fun syncSoon(date: LocalDate = selectedDate.value) {
         if (!settings.configured) return
         // Never cancel a sync that is talking to Google: run another one right after it instead.
-        if (sync.value.running) { syncAgain = true; return }
+        if (sync.value.running) { syncAgain = true; pendingSyncDate = date; return }
         syncJob?.cancel()
-        syncJob = viewModelScope.launch { delay(1_500); runSync() }
+        syncJob = viewModelScope.launch { delay(1_500); runSync(date) }
     }
 
     fun syncNow(date: LocalDate = selectedDate.value) {
-        if (!settings.configured || sync.value.running) { if (sync.value.running) syncAgain = true; return }
+        if (!settings.configured) return
+        if (sync.value.running) { syncAgain = true; pendingSyncDate = date; return }
         syncJob?.cancel()
         syncJob = viewModelScope.launch { runSync(date) }
     }
@@ -202,7 +205,7 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
             catch (e: kotlinx.coroutines.CancellationException) { sync.value = sync.value.copy(running = false); throw e }
             catch (e: Exception) { e.message ?: e.toString() }
         sync.value = SyncState(settings.configured, running = false, lastSync = settings.lastSync, error = err)
-        if (syncAgain) { syncAgain = false; syncSoon() }
+        if (syncAgain) { val next = pendingSyncDate ?: selectedDate.value; syncAgain = false; pendingSyncDate = null; syncSoon(next) }
     }
 
     fun saveSyncSettings(url: String, key: String) {
