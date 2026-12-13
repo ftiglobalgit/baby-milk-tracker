@@ -378,11 +378,11 @@ function applyChanges_(upserts, deletes) {
   upserts.forEach(function (u) {
     var uid = String(u.uid || ''), incoming = Number(u.updated) || Date.now();
     if (!uid) return;
-    var deleted = tomb.map[uid];
-    if (deleted && deleted.updated >= incoming) return;
+    // A tombstone is terminal for this UID. Restoring an entry must create a new UID;
+    // this prevents even a clock-skewed stale offline device from resurrecting a deletion.
+    if (tomb.map[uid]) return;
     var at = where[uid];
     if (at && at.updated > incoming) return;
-    if (deleted) clearTombstone_(tomb, uid);
     var row = [toSheetDate_(u.date), u.time, u.type, isBottle_(u.type) ? u.ml : '', uid, incoming, u.end || ''];
     var target = tabName_(u.date);
     touch(u.date);
