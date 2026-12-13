@@ -13,8 +13,8 @@ android {
         applicationId = "com.babytracker.milk"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
-        versionName = "4.0.6"
+        versionCode = 19
+        versionName = "4.0.8"
     }
 
     signingConfigs {

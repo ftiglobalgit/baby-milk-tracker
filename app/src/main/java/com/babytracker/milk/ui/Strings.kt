@@ -44,9 +44,9 @@ interface Strings {
     val delete: String; val ok: String; val logDiaper: String; val editDiaper: String
     val logSleep: String; val editSleep: String; val start: String; val end: String; val stillAsleep: String
     // progress
-    val progress: String; fun days(n: Int): String; val milkPerDay: String; val noFeedings: String
+    val progress: String; fun days(n: Int): String; val oneMonth: String; val threeMonths: String; val oneYear: String; val twoYears: String; val milkPerDay: String; val noFeedings: String
     fun milkSummary(avg: Int, days: Int, best: Int?, bestDate: String?): String
-    val diapersPerDay: String; fun diaperSummary(pee: Int, poop: Int, days: Int): String
+    val diapersPerDay: String; fun diaperSummary(pee: Int, poop: Int, period: String): String
     val sleepPerDay: String; fun sleepSummary(avgMinutes: Int, days: Int): String
     val avg: String
     val monthly: String; val milkByMonth: String; val diapersByMonth: String; val sleepByMonth: String
@@ -121,12 +121,13 @@ object En : Strings {
     override val logSleep = "Log sleep"; override val editSleep = "Edit sleep"
     override val start = "Fell asleep"; override val end = "Woke up"; override val stillAsleep = "Still asleep"
     override val progress = "Progress"; override fun days(n: Int) = "$n days"
+    override val oneMonth = "1 month"; override val threeMonths = "3 months"; override val oneYear = "1 year"; override val twoYears = "2 years"
     override val milkPerDay = "Milk per day (ml)"; override val noFeedings = "No feedings logged in this period yet."
     override fun milkSummary(avg: Int, days: Int, best: Int?, bestDate: String?) =
         "Average $avg ml/day over $days logged day" + (if (days == 1) "" else "s") +
             (if (best != null) ", highest $best ml on $bestDate" else "")
     override val diapersPerDay = "Diapers per day"
-    override fun diaperSummary(pee: Int, poop: Int, days: Int) = "$pee pee, $poop poop in the last $days days"
+    override fun diaperSummary(pee: Int, poop: Int, period: String) = "$pee pee, $poop poop in $period"
     override val sleepPerDay = "Sleep per day (hours)"
     override fun sleepSummary(avgMinutes: Int, days: Int) =
         if (days == 0) "No sleep logged in this period yet." else "Average ${durationText(avgMinutes)} a day over $days logged day" + if (days == 1) "" else "s"
@@ -134,7 +135,7 @@ object En : Strings {
     override val monthly = "Monthly"; override val milkByMonth = "Average milk per day, by month (ml)"
     override val diapersByMonth = "Average diapers per day, by month"; override val sleepByMonth = "Average sleep per day, by month"
     override fun monthNote(month: String, value: String, days: Int) = "$month: $value a day ($days logged day" + (if (days == 1) ")" else "s)")
-    override val noMonthData = "Nothing logged in the last 12 months yet."
+    override val noMonthData = "Nothing logged in this period yet."
     override val settings = "Settings"; override val language = "Language"
     override val sheetSync = "Google Sheet sync"
     override val sheetSyncInfo = "Share the log between phones through your own Google Sheet (one tab per month). Use the same link and password on every phone."
@@ -219,11 +220,12 @@ object Vi : Strings {
     override val logSleep = "Ghi giấc ngủ"; override val editSleep = "Sửa giấc ngủ"
     override val start = "Bắt đầu ngủ"; override val end = "Thức dậy"; override val stillAsleep = "Vẫn đang ngủ"
     override val progress = "Biểu đồ"; override fun days(n: Int) = "$n ngày"
+    override val oneMonth = "1 tháng"; override val threeMonths = "3 tháng"; override val oneYear = "1 năm"; override val twoYears = "2 năm"
     override val milkPerDay = "Sữa mỗi ngày (ml)"; override val noFeedings = "Chưa có cữ ăn nào trong khoảng này."
     override fun milkSummary(avg: Int, days: Int, best: Int?, bestDate: String?) =
         "Trung bình $avg ml/ngày trong $days ngày có ghi" + (if (best != null) ", nhiều nhất $best ml ngày $bestDate" else "")
     override val diapersPerDay = "Bỉm mỗi ngày"
-    override fun diaperSummary(pee: Int, poop: Int, days: Int) = "$pee lần tè, $poop lần ị trong $days ngày qua"
+    override fun diaperSummary(pee: Int, poop: Int, period: String) = "$pee lần tè, $poop lần ị trong $period"
     override val sleepPerDay = "Giờ ngủ mỗi ngày"
     override fun sleepSummary(avgMinutes: Int, days: Int) =
         if (days == 0) "Chưa ghi giấc ngủ nào trong khoảng này." else "Trung bình ${durationText(avgMinutes)} mỗi ngày trong $days ngày có ghi"
@@ -231,7 +233,7 @@ object Vi : Strings {
     override val monthly = "Theo tháng"; override val milkByMonth = "Sữa trung bình mỗi ngày theo tháng (ml)"
     override val diapersByMonth = "Bỉm trung bình mỗi ngày theo tháng"; override val sleepByMonth = "Giờ ngủ trung bình mỗi ngày theo tháng"
     override fun monthNote(month: String, value: String, days: Int) = "Tháng $month: $value mỗi ngày ($days ngày có ghi)"
-    override val noMonthData = "Chưa có dữ liệu trong 12 tháng qua."
+    override val noMonthData = "Chưa có dữ liệu trong khoảng này."
     override val settings = "Cài đặt"; override val language = "Ngôn ngữ"
     override val sheetSync = "Đồng bộ Google Sheet"
     override val sheetSyncInfo = "Chia sẻ nhật ký giữa các điện thoại qua Google Sheet của bạn (mỗi tháng một tab). Dùng cùng link và mật khẩu trên mọi máy."

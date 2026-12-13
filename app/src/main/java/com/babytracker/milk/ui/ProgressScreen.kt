@@ -53,10 +53,20 @@ fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
     val remoteStats by vm.chartHistory.collectAsStateWithLifecycle()
     val stats = remoteStats ?: localStats
     val range by vm.chartDays.collectAsStateWithLifecycle()
+    val today = java.time.LocalDate.now()
+    val chartStats = when (range) {
+        7, 15 -> stats.filter { !it.date.isBefore(today.minusDays(range - 1L)) && !it.date.isAfter(today) }
+        30 -> (1..today.lengthOfMonth()).map { day ->
+            val date = today.withDayOfMonth(1).plusDays(day - 1L)
+            stats.firstOrNull { it.date == date } ?: DayStat(date, totalMl = 0, feedings = 0, pee = 0, poop = 0, sleepMinutes = 0)
+        }
+        else -> stats
+    }
 
-    val loggedDays = stats.filter { it.feedings > 0 }
+    val periodStats = if (range == 7 || range == 15) stats.filter { !it.date.isBefore(today.minusDays(range - 1L)) && !it.date.isAfter(today) } else stats
+    val loggedDays = periodStats.filter { it.feedings > 0 }
     val avg = if (loggedDays.isEmpty()) 0 else loggedDays.sumOf { it.totalMl } / loggedDays.size
-    val best = stats.maxByOrNull { it.totalMl }?.takeIf { it.totalMl > 0 }
+    val best = periodStats.maxByOrNull { it.totalMl }?.takeIf { it.totalMl > 0 }
 
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -64,14 +74,18 @@ fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
     ) {
         Text(t.progress, style = MaterialTheme.typography.headlineSmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-            listOf(7, 14, 30, 90).forEach { d ->
+            listOf(7, 15).forEach { d ->
                 FilterChip(selected = range == d, onClick = { vm.chartDays.value = d }, label = { Text(t.days(d)) })
             }
-            FilterChip(selected = range == TrackerViewModel.MONTHLY, onClick = { vm.chartDays.value = TrackerViewModel.MONTHLY },
-                label = { Text(t.monthly) })
+            FilterChip(selected = range == 30, onClick = { vm.chartDays.value = 30 }, label = { Text(t.oneMonth) })
+            FilterChip(selected = range == 90, onClick = { vm.chartDays.value = 90 }, label = { Text(t.threeMonths) })
+            FilterChip(selected = range == TrackerViewModel.YEAR, onClick = { vm.chartDays.value = TrackerViewModel.YEAR },
+                label = { Text(t.oneYear) })
+            FilterChip(selected = range == TrackerViewModel.TWO_YEARS, onClick = { vm.chartDays.value = TrackerViewModel.TWO_YEARS },
+                label = { Text(t.twoYears) })
         }
-        if (range == 90 || range == TrackerViewModel.MONTHLY) {
-            MonthlyCharts(stats, preAggregated = remoteStats != null)
+        if (range == 90 || range == TrackerViewModel.YEAR || range == TrackerViewModel.TWO_YEARS) {
+            MonthlyCharts(stats, preAggregated = remoteStats != null, range = range)
             return@Column
         }
 
@@ -86,10 +100,10 @@ fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
                 )
                 Spacer(Modifier.height(12.dp))
                 BarChart(
-                    stats = stats,
+                    stats = chartStats,
                     series = listOf(MaterialTheme.colorScheme.primary to { s: DayStat -> s.totalMl }),
                     average = avg.takeIf { it > 0 },
-                    showValues = stats.size <= 14,
+                    showValues = chartStats.size <= 14,
                 )
             }
         }
@@ -101,14 +115,23 @@ fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
                     Legend(t.pee, PeeColor)
                     Legend(t.poop, PoopColor)
                 }
-                val totPee = stats.sumOf { it.pee }
-                val totPoop = stats.sumOf { it.poop }
-                Text(t.diaperSummary(totPee, totPoop, range),
+                val totPee = periodStats.sumOf { it.pee }
+                val totPoop = periodStats.sumOf { it.poop }
+                val periodLabel = when (range) {
+            7 -> t.days(7)
+            14 -> t.days(14)
+            30 -> t.oneMonth
+            90 -> t.threeMonths
+            TrackerViewModel.YEAR -> t.oneYear
+            TrackerViewModel.TWO_YEARS -> t.twoYears
+            else -> t.days(range)
+        }
+        Text(t.diaperSummary(totPee, totPoop, periodLabel),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(12.dp))
                 BarChart(
-                    stats = stats,
+                    stats = chartStats,
                     series = listOf(PeeColor to { s: DayStat -> s.pee }, PoopColor to { s: DayStat -> s.poop }),
                     average = null,
                     showValues = stats.size <= 14,
@@ -116,7 +139,7 @@ fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
             }
         }
 
-        val sleptDays = stats.filter { it.sleepMinutes > 0 }
+        val sleptDays = periodStats.filter { it.sleepMinutes > 0 }
         val avgSleep = if (sleptDays.isEmpty()) 0 else sleptDays.sumOf { it.sleepMinutes } / sleptDays.size
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
@@ -125,7 +148,7 @@ fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(12.dp))
                 BarChart(
-                    stats = stats,
+                    stats = chartStats,
                     series = listOf(SleepColor to { s: DayStat -> s.sleepMinutes }),
                     average = avgSleep.takeIf { it > 0 },
                     showValues = stats.size <= 14,
@@ -153,18 +176,30 @@ private fun tenths(v: Int) = if (v % 10 == 0) "${v / 10}" else "%.1f".format(v /
 
 /** One bar per calendar month: the average day of that month. */
 @Composable
-private fun MonthlyCharts(months: List<DayStat>, preAggregated: Boolean) {
+private fun MonthlyCharts(months: List<DayStat>, preAggregated: Boolean, range: Int) {
     val t = LocalStrings.current
     if (months.none { it.totalMl > 0 || it.pee > 0 || it.poop > 0 || it.sleepMinutes > 0 }) {
         Text(t.noMonthData, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
     // Remote rows are already monthly averages; local Room fallback still needs aggregation.
-    val bars = if (preAggregated) months.sortedBy { it.date } else monthlyAverages(months).map {
+    val now = java.time.LocalDate.now()
+    val firstMonth = when (range) {
+        90 -> now.withDayOfMonth(1).minusMonths(2)
+        TrackerViewModel.YEAR -> now.withDayOfMonth(1).withMonth(1)
+        else -> now.withDayOfMonth(1).withMonth(1).minusYears(1)
+    }
+    val monthCount = if (range == 90) 3 else 12 * if (range == TrackerViewModel.TWO_YEARS) 2 else 1
+    val actualBars = if (preAggregated) months.sortedBy { it.date } else monthlyAverages(months).map {
         DayStat(it.month.atDay(1), totalMl = it.avgMl, feedings = it.mlDays, pee = it.avgPee10, poop = it.avgPoop10,
             sleepMinutes = it.avgSleep)
     }
-    val cur = bars.last()
+    val bars = (0 until monthCount).map { offset ->
+        val date = firstMonth.plusMonths(offset.toLong())
+        actualBars.firstOrNull { it.date.year == date.year && it.date.month == date.month }
+            ?: DayStat(date, totalMl = 0, feedings = 0, pee = 0, poop = 0, sleepMinutes = 0)
+    }
+    val cur = bars.lastOrNull { !it.date.isAfter(now.withDayOfMonth(1)) } ?: bars.first()
     val curName = cur.date.format(monthLabel)
     val note = @Composable { text: String ->
         Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
