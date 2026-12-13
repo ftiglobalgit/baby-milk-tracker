@@ -181,13 +181,23 @@ class SyncException(message: String) : Exception(message)
  * 3. the phone mirrors that list (keeping any change made while the request was running).
  */
 class SheetSync(private val db: AppDatabase, private val settings: SyncSettings) {
-    suspend fun chartData(from: LocalDate, to: LocalDate, zone: ZoneId = ZoneId.systemDefault()): ChartData = withContext(Dispatchers.IO) {
+    private fun chartCacheKey(from: LocalDate, to: LocalDate, includeMonthly: Boolean) =
+        "${from}_${to}_${if (includeMonthly) "monthly" else "daily"}"
+
+    fun cachedChartData(from: LocalDate, to: LocalDate, zone: ZoneId = ZoneId.systemDefault(),
+                        includeMonthly: Boolean): ChartData? =
+        settings.chartCache(chartCacheKey(from, to, includeMonthly))
+            ?.let { runCatching { parseChartData(it, zone) }.getOrNull() }
+
+    suspend fun chartData(from: LocalDate, to: LocalDate, zone: ZoneId = ZoneId.systemDefault(),
+                          includeMonthly: Boolean): ChartData = withContext(Dispatchers.IO) {
         if (!settings.configured) throw SyncException("Google Sheet is not set up")
-        val cacheKey = "${from}_${to}"
+        val cacheKey = chartCacheKey(from, to, includeMonthly)
         val cached = settings.chartCache(cacheKey)?.let { runCatching { parseChartData(it, zone) }.getOrNull() }
         try {
             val body = JSONObject().put("key", settings.key).put("action", "chart")
                 .put("startDate", from.toString()).put("endDate", to.toString())
+                .put("includeMonthly", includeMonthly)
             val response = JSONObject(post(settings.url, body.toString()))
             if (!response.optBoolean("ok")) throw SyncException(response.optString("error", "Chart request failed"))
             val parsed = parseChartData(response.toString(), zone)
@@ -201,15 +211,14 @@ class SheetSync(private val db: AppDatabase, private val settings: SyncSettings)
     private fun parseChartData(raw: String, zone: ZoneId): ChartData {
         val json = JSONObject(raw)
         val dailyArray = json.optJSONArray("daily")
-            ?: throw SyncException("Chart response is missing daily data. Update and redeploy the Apps Script Code.gs.")
         val monthlyArray = json.optJSONArray("monthly")
-            ?: throw SyncException("Chart response is missing monthly data. Update and redeploy the Apps Script Code.gs.")
-        val daily = (0 until dailyArray.length()).map { i ->
-            val o = dailyArray.getJSONObject(i)
+        if (dailyArray == null && monthlyArray == null) throw SyncException("Chart response contains no chart data.")
+        val daily = (0 until (dailyArray?.length() ?: 0)).map { i ->
+            val o = dailyArray!!.getJSONObject(i)
             DayStat(LocalDate.parse(o.getString("date")), o.optInt("ml"), o.optInt("bottles"), o.optInt("pee"), o.optInt("poop"), o.optInt("sleep"))
         }
-        val monthly = (0 until monthlyArray.length()).map { i ->
-            val o = monthlyArray.getJSONObject(i)
+        val monthly = (0 until (monthlyArray?.length() ?: 0)).map { i ->
+            val o = monthlyArray!!.getJSONObject(i)
             val date = LocalDate.parse(o.getString("month") + "-01")
             DayStat(date, o.optInt("ml"), o.optInt("mlN"), o.optInt("pee"), o.optInt("poop"), o.optInt("sleep"))
         }
