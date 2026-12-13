@@ -165,8 +165,12 @@ class SyncSettings(context: Context) {
     var lastSync: Long
         get() = prefs.getLong("lastSync", 0)
         set(v) = prefs.edit().putLong("lastSync", v).apply()
+    fun chartCache(key: String): String? = prefs.getString("chart_$key", null)
+    fun setChartCache(key: String, value: String) { prefs.edit().putString("chart_$key", value).apply() }
     val configured get() = url.startsWith("https://") && key.isNotEmpty()
 }
+
+data class ChartData(val daily: List<DayStat>, val monthly: List<DayStat>)
 
 class SyncException(message: String) : Exception(message)
 
@@ -177,6 +181,37 @@ class SyncException(message: String) : Exception(message)
  * 3. the phone mirrors that list (keeping any change made while the request was running).
  */
 class SheetSync(private val db: AppDatabase, private val settings: SyncSettings) {
+    suspend fun chartData(from: LocalDate, to: LocalDate, zone: ZoneId = ZoneId.systemDefault()): ChartData = withContext(Dispatchers.IO) {
+        if (!settings.configured) throw SyncException("Google Sheet is not set up")
+        val cacheKey = "${from}_${to}"
+        val cached = settings.chartCache(cacheKey)?.let { runCatching { parseChartData(it, zone) }.getOrNull() }
+        try {
+            val body = JSONObject().put("key", settings.key).put("action", "chart")
+                .put("startDate", from.toString()).put("endDate", to.toString())
+            val response = JSONObject(post(settings.url, body.toString()))
+            if (!response.optBoolean("ok")) throw SyncException(response.optString("error", "Chart request failed"))
+            settings.setChartCache(cacheKey, response.toString())
+            parseChartData(response.toString(), zone)
+        } catch (e: Exception) {
+            cached ?: throw e
+        }
+    }
+
+    private fun parseChartData(raw: String, zone: ZoneId): ChartData {
+        val json = JSONObject(raw)
+        val dailyArray = json.optJSONArray("daily") ?: JSONArray()
+        val daily = (0 until dailyArray.length()).map { i ->
+            val o = dailyArray.getJSONObject(i)
+            DayStat(LocalDate.parse(o.getString("date")), o.optInt("ml"), 0, o.optInt("pee"), o.optInt("poop"), o.optInt("sleep"))
+        }
+        val monthlyArray = json.optJSONArray("monthly") ?: JSONArray()
+        val monthly = (0 until monthlyArray.length()).map { i ->
+            val o = monthlyArray.getJSONObject(i)
+            val date = LocalDate.parse(o.getString("month") + "-01")
+            DayStat(date, o.optInt("ml"), o.optInt("mlN"), o.optInt("pee"), o.optInt("poop"), o.optInt("sleep"))
+        }
+        return ChartData(daily, monthly)
+    }
 
     suspend fun sync(date: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): Int = withContext(Dispatchers.IO) {
         if (!settings.configured) throw SyncException("Google Sheet is not set up")
