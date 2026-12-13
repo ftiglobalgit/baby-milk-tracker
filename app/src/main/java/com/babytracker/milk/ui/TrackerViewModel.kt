@@ -70,13 +70,13 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
     private val sheetSync = SheetSync(db, settings)
 
     val selectedDate = MutableStateFlow(LocalDate.now())
+    val chartDays = MutableStateFlow(7)
+    val chartHistory = MutableStateFlow<List<DayStat>?>(null)
+    companion object { const val MONTHLY = 0 }
     init {
         viewModelScope.launch { selectedDate.drop(1).distinctUntilChanged().collect { syncNow(it) } }
         viewModelScope.launch { chartDays.collect { loadChartHistory(it) } }
     }
-    val chartDays = MutableStateFlow(7)
-    val chartHistory = MutableStateFlow<List<DayStat>?>(null)
-    companion object { const val MONTHLY = 0 }
     val sync = MutableStateFlow(SyncState(settings.configured, lastSync = settings.lastSync))
     /** Text shared from Google Keep into the app, waiting on the import screen. */
     val sharedText = MutableStateFlow<String?>(null)
