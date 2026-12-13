@@ -536,11 +536,17 @@ function classify_(type) {
   return 'bottle';
 }
 
-const MONTHLY_SUMMARY_SHEET = '_BoSipMonthly';
+const MONTHLY_SUMMARY_SHEET = 'Monthly';
+const LEGACY_MONTHLY_SUMMARY_SHEET = '_BoSipMonthly';
 const MONTHLY_SUMMARY_HEADERS = ['Month','Milk avg (ml/day)','Milk days','Pee avg/day','Poop avg/day','Diaper days','Sleep avg (min/day)','Sleep days'];
 function monthlySummarySheet_(){
   var ss=SpreadsheetApp.getActive(),sh=ss.getSheetByName(MONTHLY_SUMMARY_SHEET);
-  if(!sh){sh=ss.insertSheet(MONTHLY_SUMMARY_SHEET);sh.getRange(1,1,1,MONTHLY_SUMMARY_HEADERS.length).setValues([MONTHLY_SUMMARY_HEADERS]).setFontWeight('bold');sh.hideSheet();}
+  if(!sh){
+    var legacy=ss.getSheetByName(LEGACY_MONTHLY_SUMMARY_SHEET);
+    if(legacy){legacy.setName(MONTHLY_SUMMARY_SHEET);sh=legacy;}
+  }
+  if(!sh){sh=ss.insertSheet(MONTHLY_SUMMARY_SHEET);sh.getRange(1,1,1,MONTHLY_SUMMARY_HEADERS.length).setValues([MONTHLY_SUMMARY_HEADERS]).setFontWeight('bold');}
+  if(sh.isSheetHidden())sh.showSheet();
   return sh;
 }
 function monthIso_(name){var m=name.match(MONTH_TAB);return m?m[2]+'-'+('0'+m[1]).slice(-2):'';}
@@ -579,7 +585,7 @@ function readChartDays_(startDate,endDate){
     var month=monthIso_(sh.getName());if(!month||month>endDate.slice(0,7)||month<startDate.slice(0,7))return;
     var n=dataRowCount_(sh);if(!n)return;
     sh.getRange(2,SUMMARY_COL,n,7).getValues().forEach(function(r){
-      var date=fromSheetDate_(r[0]);if(date>=startDate&&date<=endDate)out.push({date:date,ml:Number(r[1])||0,sleep:Math.round((Number(r[4])||0)*60),pee:Number(r[5])||0,poop:Number(r[6])||0});
+      var date=fromSheetDate_(r[0]);if(date>=startDate&&date<=endDate)out.push({date:date,ml:Number(r[1])||0,bottles:Number(r[2])||0,sleep:Math.round((Number(r[4])||0)*60),pee:Number(r[5])||0,poop:Number(r[6])||0});
     });
   });
   out.sort(function(a,b){return a.date.localeCompare(b.date);});return out;
