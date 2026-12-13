@@ -63,6 +63,7 @@ jobs:
           retention-days: 14
 
       - name: Publish Android update to main
+        id: publish-main
         if: success() && github.ref == 'refs/heads/main'
         run: |
           cp app/build/outputs/apk/release/app-release.apk dist/BoSip.apk
@@ -70,11 +71,12 @@ jobs:
           VERSION_NAME=$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)"$/\1/p' app/build.gradle.kts | head -n 1)
           test -n "$VERSION_CODE"
           test -n "$VERSION_NAME"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
           cat > dist/version.json <<EOF
           {
             "versionCode": $VERSION_CODE,
             "versionName": "$VERSION_NAME",
-            "apk": "https://github.com/ftiglobalgit/baby-milk-tracker/raw/main/dist/BoSip.apk",
+            "apk": "https://github.com/ftiglobalgit/baby-milk-tracker/releases/latest/download/BoSip.apk",
             "notes": "Bản cập nhật BoSip $VERSION_NAME."
           }
           EOF
@@ -85,6 +87,18 @@ jobs:
             git commit -m "Publish Android app 4.0.3"
             git push
           fi
+
+      - name: Publish stable GitHub Release download
+        if: success() && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.publish-main.outputs.version_name }}
+          name: BoSip v${{ steps.publish-main.outputs.version_name }}
+          files: dist/BoSip.apk
+          overwrite_files: true
+          make_latest: true
+          generate_release_notes: false
+          body: "BoSip Android v${{ steps.publish-main.outputs.version_name }}. Download BoSip.apk below."
 
   auto-merge:
     if: github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main'
@@ -117,17 +131,19 @@ jobs:
           path: downloaded-apks
 
       - name: Publish Android update
+        id: publish-pr
         run: |
           VERSION_CODE=$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+)$/\1/p' app/build.gradle.kts | head -n 1)
           VERSION_NAME=$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)"$/\1/p' app/build.gradle.kts | head -n 1)
           test -n "$VERSION_CODE"
           test -n "$VERSION_NAME"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
           cp downloaded-apks/release/app-release.apk dist/BoSip.apk
           cat > dist/version.json <<EOF
           {
             "versionCode": $VERSION_CODE,
             "versionName": "$VERSION_NAME",
-            "apk": "https://github.com/ftiglobalgit/baby-milk-tracker/raw/main/dist/BoSip.apk",
+            "apk": "https://github.com/ftiglobalgit/baby-milk-tracker/releases/latest/download/BoSip.apk",
             "notes": "Bản cập nhật BoSip $VERSION_NAME."
           }
           EOF
@@ -138,3 +154,13 @@ jobs:
             git commit -m "Publish Android app $VERSION_NAME"
             git push origin main
           fi
+      - name: Publish stable GitHub Release download
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.publish-pr.outputs.version_name }}
+          name: BoSip v${{ steps.publish-pr.outputs.version_name }}
+          files: dist/BoSip.apk
+          overwrite_files: true
+          make_latest: true
+          generate_release_notes: false
+          body: "BoSip Android v${{ steps.publish-pr.outputs.version_name }}. Download BoSip.apk below."
