@@ -111,7 +111,7 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DayState(LocalDate.now()))
 
-    private val localHistory: StateFlow<List<DayStat>> = chartDays.flatMapLatest { days ->
+    val history: StateFlow<List<DayStat>> = chartDays.flatMapLatest { days ->
         val toDate = LocalDate.now()
         // days == MONTHLY: the last 12 calendar months, averaged per month on the chart
         val fromDate = if (days == MONTHLY) toDate.withDayOfMonth(1).minusMonths(11) else toDate.minusDays(days - 1L)
