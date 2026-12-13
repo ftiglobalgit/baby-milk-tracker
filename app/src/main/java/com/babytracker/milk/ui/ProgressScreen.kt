@@ -63,9 +63,10 @@ fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
         else -> stats
     }
 
-    val loggedDays = stats.filter { it.feedings > 0 }
+    val periodStats = if (range == 7 || range == 15) stats.filter { !it.date.isBefore(today.minusDays(range - 1L)) && !it.date.isAfter(today) } else stats
+    val loggedDays = periodStats.filter { it.feedings > 0 }
     val avg = if (loggedDays.isEmpty()) 0 else loggedDays.sumOf { it.totalMl } / loggedDays.size
-    val best = stats.maxByOrNull { it.totalMl }?.takeIf { it.totalMl > 0 }
+    val best = periodStats.maxByOrNull { it.totalMl }?.takeIf { it.totalMl > 0 }
 
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -102,7 +103,7 @@ fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
                     stats = chartStats,
                     series = listOf(MaterialTheme.colorScheme.primary to { s: DayStat -> s.totalMl }),
                     average = avg.takeIf { it > 0 },
-                    showValues = stats.size <= 14,
+                    showValues = chartStats.size <= 14,
                 )
             }
         }
@@ -114,8 +115,8 @@ fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
                     Legend(t.pee, PeeColor)
                     Legend(t.poop, PoopColor)
                 }
-                val totPee = stats.sumOf { it.pee }
-                val totPoop = stats.sumOf { it.poop }
+                val totPee = periodStats.sumOf { it.pee }
+                val totPoop = periodStats.sumOf { it.poop }
                 val periodLabel = when (range) {
             7 -> t.days(7)
             14 -> t.days(14)
@@ -138,7 +139,7 @@ fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
             }
         }
 
-        val sleptDays = stats.filter { it.sleepMinutes > 0 }
+        val sleptDays = periodStats.filter { it.sleepMinutes > 0 }
         val avgSleep = if (sleptDays.isEmpty()) 0 else sleptDays.sumOf { it.sleepMinutes } / sleptDays.size
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
