@@ -1,6 +1,6 @@
 {
-  "versionCode": 13,
-  "versionName": "4.0.2",
+  "versionCode": 14,
+  "versionName": "4.0.3",
   "apk": "https://github.com/ftiglobalgit/baby-milk-tracker/raw/main/dist/BoSip.apk",
-  "notes": "Nhật ký có dòng \"Dậy\" riêng: xoá dòng đó thì bé quay về trạng thái đang ngủ. Thẻ Ngủ/Dậy luôn theo giấc ngủ mới nhất."
+  "notes": "Cải thiện đồng bộ nhiều thiết bị, xử lý xung đột khi offline và tự đồng bộ nền. Tối ưu tải dữ liệu theo ngày."
 }
