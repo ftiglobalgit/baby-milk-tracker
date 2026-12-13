@@ -561,8 +561,7 @@ function rebuildMonthlySummaries_(onlyTabs){
   monthTabs_().forEach(function(sh){
     if(onlyTabs&&!onlyTabs[sh.getName()])return;
     var month=monthIso_(sh.getName());if(!month||month>=current)return;
-    var n=dataRowCount_(sh);if(!n)return;
-    var values=sh.getRange(2,SUMMARY_COL,n,7).getValues().filter(function(r){return fromSheetDate_(r[0]).slice(0,7)===month;});
+    var n=dataRowCount_(sh),values=n?sh.getRange(2,SUMMARY_COL,n,7).getValues().filter(function(r){return fromSheetDate_(r[0]).slice(0,7)===month;}):[];
     writeMonthlySummary_(month,values);
   });
 }
