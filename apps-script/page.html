@@ -115,7 +115,6 @@
     <header><h1 id="progTitle"></h1></header>
     <div class="chips" style="padding:0 12px" id="ranges"></div>
     <div class="card"><div class="label" id="cMilk"></div><div id="sMilk" class="status" style="text-align:left"></div><div id="chMilk"></div></div>
-    <div class="card" id="sleepCard"><div class="label" id="cSleep"></div><div id="sSleep" class="status" style="text-align:left"></div><div id="chSleep"></div></div>
     <div class="card"><div class="label" id="cDiaper"></div><div id="sDiaper" class="status" style="text-align:left"></div><div id="chDiaper"></div></div>
   </div>
   <div id="viewSettings" class="hidden">
@@ -130,7 +129,7 @@
 <div id="modal" class="modal hidden"><div class="sheet" id="sheet"></div></div>
 
 <script>
-var WEB_VERSION = '4.0.4';
+var WEB_VERSION = '4.0.5';
 var PAGE_SRC = '__PAGE_SRC__'; // where the server got this page: GitHub or built-in (reason)
 var NEEDS_API = 3; // must be <= API_VERSION in Code.gs
 var EXEC_URL = '__EXEC_URL__'; // filled in by the script when the page is served
@@ -153,7 +152,7 @@ var T = {
     noPrep:'No bottle prepared recently.', prepRule:'Usable 2h after preparing, or 1h if the baby has started drinking.', bf:function(s){return 'Breastfeed'+(s?' ('+({l:'left',r:'right',b:'left + right'})[s]+')':'');},
     diaperE:function(k){return 'Diaper: '+({pee:'Pee',poop:'Poop',both:'Pee + poop'})[k];},
     sleepE:function(a,b,d){return b===a?'Fell asleep at '+a:b?'Sleep '+a+'–'+b+' ('+d+')':'Sleeping since '+a;},
-    loading:'Loading…', saving:'Saving…', synced:function(t){return 'Synced at '+t;}, failed:function(e){return 'Not saved: '+e;},
+    loading:'Loading…', saving:'Saving…', synced:function(t){return 'Synced at '+t;}, failed:function(e){return 'Not saved: '+e;}, progressError:function(e){return 'Unable to load progress: '+e;},
     monthly:'Monthly', milkByMonth:'Average milk per day, by month (ml)', diapersByMonth:'Average diapers per day, by month', sleepByMonth:'Average sleep per day, by month',
     monthNote:function(m,v,n){return m+': '+v+' a day ('+n+' logged day'+(n==1?')':'s)');}, peeW:'pee', poopW:'poop', noMonth:'Nothing logged in the last 12 months yet.',
     days:function(n){return n+' days';}, milkPerDay:'Milk per day (ml)', sleepPerDay:'Sleep per day (hours)', diapersPerDay:'Diapers per day',
@@ -178,7 +177,7 @@ var T = {
     noPrep:'Gần đây chưa pha bình nào.', prepRule:'Dùng được 2 tiếng sau khi pha, hoặc 1 tiếng nếu bé đã uống dở.', bf:function(s){return 'Ti mẹ'+(s?' ('+({l:'trái',r:'phải',b:'trái + phải'})[s]+')':'');},
     diaperE:function(k){return 'Bỉm: '+({pee:'Tè',poop:'Ị',both:'Tè + ị'})[k];},
     sleepE:function(a,b,d){return b===a?'Ngủ lúc '+a:b?'Ngủ '+a+'–'+b+' ('+d+')':'Đang ngủ từ '+a;},
-    loading:'Đang tải…', saving:'Đang lưu…', synced:function(t){return 'Đã đồng bộ lúc '+t;}, failed:function(e){return 'Chưa lưu được: '+e;},
+    loading:'Đang tải…', saving:'Đang lưu…', synced:function(t){return 'Đã đồng bộ lúc '+t;}, failed:function(e){return 'Chưa lưu được: '+e;}, progressError:function(e){return 'Không tải được biểu đồ: '+e;},
     monthly:'Theo tháng', milkByMonth:'Sữa trung bình mỗi ngày theo tháng (ml)', diapersByMonth:'Bỉm trung bình mỗi ngày theo tháng', sleepByMonth:'Giờ ngủ trung bình mỗi ngày theo tháng',
     monthNote:function(m,v,n){return 'Tháng '+m+': '+v+' mỗi ngày ('+n+' ngày có ghi)';}, peeW:'tè', poopW:'ị', noMonth:'Chưa có dữ liệu trong 12 tháng qua.',
     days:function(n){return n+' ngày';}, milkPerDay:'Sữa mỗi ngày (ml)', sleepPerDay:'Giờ ngủ mỗi ngày', diapersPerDay:'Bỉm mỗi ngày',
@@ -262,7 +261,7 @@ function ongoing(){ var x=lastSleep(); return x && !x.end ? x : null; }
  * google.script.run is only a fallback: Safari on iPhone often blocks it ("NetworkError ... HTTP 0").
  */
 function call(fn, args, done){
-  var body = fn === 'api_load' ? { key: args[0], action: 'load', rev: args[1], date: args[2] } : { key: args[0], upserts: args[1], deletes: args[2], date: args[3] };
+  var body = fn === 'api_load' ? { key: args[0], action: 'load', rev: args[1], date: args[2] } : fn === 'api_chart' ? { key: args[0], action: 'chart', startDate: args[1], endDate: args[2] } : { key: args[0], upserts: args[1], deletes: args[2], date: args[3] };
   if (window.fetch && /^https:/.test(EXEC_URL)) {
     fetch(EXEC_URL, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
       .then(function(r){ if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
@@ -377,42 +376,50 @@ function render(){
   $('aboutLabel').textContent=L.about; $('aboutText').textContent=L.aboutText();
 }
 var chartRequest=0;
+function progressLoadError(res){
+  var message=res&&res.error?res.error:'No response from server';
+  var text=t().progressError(message);
+  $('sMilk').textContent=text;$('sDiaper').textContent=text;
+  $('chMilk').innerHTML='';$('chDiaper').innerHTML='';
+}
 function renderMonthly(){
   var L=t(),today=todayISO(),p=today.split('-'),first=iso(new Date(+p[0],p[1]-12,1)),request=++chartRequest;
+  $('sMilk').textContent=L.loading;$('sDiaper').textContent=L.loading;
+  $('chMilk').innerHTML='';$('chDiaper').innerHTML='';
+  $('cMilk').textContent=L.milkByMonth;$('cDiaper').textContent=L.diapersByMonth;
   call('api_chart',[S.key,first,today],function(res){
-    if(request!==chartRequest||!res||!res.ok)return;
+    if(request!==chartRequest)return;
+    if(!res||!res.ok){progressLoadError(res);return;}
     var months=(res.monthly||[]).filter(function(m){return m.month>=first.slice(0,7)&&m.month<=today.slice(0,7);});
     while(months.length>12)months.shift();
     var lab=function(x){var q=x.split('-');return (+q[1])+'/'+q[0].slice(2);};
     var ten=function(v){return v%10?(v/10).toFixed(1):String(v/10);};
-    if(!months.length){['sMilk','sSleep','sDiaper'].forEach(function(id){$(id).textContent=L.noMonth;});['chMilk','chSleep','chDiaper'].forEach(function(id){$(id).innerHTML='';});}
-    else{var c=months[months.length-1],cn=lab(c.month+'-01'),ds=months.map(function(m){return m.month+'-01';});
-      $('sMilk').textContent=L.monthNote(cn,c.ml+' ml',c.mlN);
-      $('chMilk').innerHTML=chart(ds,[months.map(function(m){return m.ml;})],['var(--p)'],0,function(v){return v;},lab,true);
-      $('sDiaper').textContent=L.monthNote(cn,ten(c.pee)+' '+L.peeW+', '+ten(c.poop)+' '+L.poopW,c.dN);
-      $('chDiaper').innerHTML=chart(ds,[months.map(function(m){return m.pee;}),months.map(function(m){return m.poop;})],['var(--pee)','var(--poop)'],0,ten,lab,true);
-    }
+    if(!months.length){$('sMilk').textContent=L.noMonth;$('sDiaper').textContent=L.noMonth;return;}
+    var c=months[months.length-1],cn=lab(c.month+'-01'),ds=months.map(function(m){return m.month+'-01';});
+    $('sMilk').textContent=L.monthNote(cn,c.ml+' ml',c.mlN);
+    $('chMilk').innerHTML=chart(ds,[months.map(function(m){return m.ml;})],['var(--p)'],0,function(v){return v;},lab,true);
+    $('sDiaper').textContent=L.monthNote(cn,ten(c.pee)+' '+L.peeW+', '+ten(c.poop)+' '+L.poopW,c.dN);
+    $('chDiaper').innerHTML=chart(ds,[months.map(function(m){return m.pee;}),months.map(function(m){return m.poop;})],['var(--pee)','var(--poop)'],0,ten,lab,true);
   });
-  $('sleepCard').classList.add('hidden');$('cMilk').textContent=L.milkByMonth;$('cDiaper').textContent=L.diapersByMonth;
 }
 function renderProgress(){
   if(S.range===0)return renderMonthly();
-  $('sleepCard').classList.remove('hidden');
   var L=t(),days=[],today=todayISO(),request=++chartRequest;
   for(var i=S.range-1;i>=0;i--)days.push(addDays(today,-i));
+  $('cMilk').textContent=L.milkPerDay;$('cDiaper').textContent=L.diapersPerDay;
+  $('sMilk').textContent=L.loading;$('sDiaper').textContent=L.loading;
+  $('chMilk').innerHTML='';$('chDiaper').innerHTML='';
   call('api_chart',[S.key,days[0],days[days.length-1]],function(res){
-    if(request!==chartRequest||!res||!res.ok)return;
+    if(request!==chartRequest)return;
+    if(!res||!res.ok){progressLoadError(res);return;}
     var byDate={};(res.daily||[]).forEach(function(r){byDate[r.date]=r;});
-    var st=days.map(function(d){var r=byDate[d]||{};return {ml:r.ml||0,sleep:r.sleep||0,pee:r.pee||0,poop:r.poop||0};});
-    var fed=st.filter(function(s){return s.ml>0;}),slept=st.filter(function(s){return s.sleep>0;});
+    var st=days.map(function(d){var r=byDate[d]||{};return {ml:r.ml||0,pee:r.pee||0,poop:r.poop||0};});
+    var fed=st.filter(function(s){return s.ml>0;});
     var avgMl=fed.length?Math.round(fed.reduce(function(a,s){return a+s.ml;},0)/fed.length):0;
-    var avgSl=slept.length?Math.round(slept.reduce(function(a,s){return a+s.sleep;},0)/slept.length):0;
-    $('cMilk').textContent=L.milkPerDay;$('sMilk').textContent=L.milkSum(avgMl,fed.length);
+    $('sMilk').textContent=L.milkSum(avgMl,fed.length);
     $('chMilk').innerHTML=chart(days,[st.map(function(s){return s.ml;})],['var(--p)'],avgMl,function(v){return v;});
-    $('cSleep').textContent=L.sleepPerDay;$('sSleep').textContent=L.sleepSum(avgSl,slept.length);
-    $('chSleep').innerHTML=chart(days,[st.map(function(s){return s.sleep;})],['var(--sleep)'],avgSl,function(v){return dur(v);});
     var pe=st.reduce(function(a,s){return a+s.pee;},0),po=st.reduce(function(a,s){return a+s.poop;},0);
-    $('cDiaper').textContent=L.diapersPerDay;$('sDiaper').textContent=L.diaperSum(pe,po,S.range);
+    $('sDiaper').textContent=L.diaperSum(pe,po,S.range);
     $('chDiaper').innerHTML=chart(days,[st.map(function(s){return s.pee;}),st.map(function(s){return s.poop;})],['var(--pee)','var(--poop)'],0,function(v){return v;});
   });
 }
