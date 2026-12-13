@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.babytracker.milk.data.DayStat
+import com.babytracker.milk.data.monthlyAverages
 import java.time.format.DateTimeFormatter
 import kotlin.math.ceil
 import kotlin.math.max
@@ -70,7 +71,7 @@ fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
                 label = { Text(t.monthly) })
         }
         if (range == 90 || range == TrackerViewModel.MONTHLY) {
-            MonthlyCharts(stats)
+            MonthlyCharts(stats, preAggregated = remoteStats != null)
             return@Column
         }
 
@@ -152,14 +153,17 @@ private fun tenths(v: Int) = if (v % 10 == 0) "${v / 10}" else "%.1f".format(v /
 
 /** One bar per calendar month: the average day of that month. */
 @Composable
-private fun MonthlyCharts(months: List<DayStat>) {
+private fun MonthlyCharts(months: List<DayStat>, preAggregated: Boolean) {
     val t = LocalStrings.current
     if (months.none { it.totalMl > 0 || it.pee > 0 || it.poop > 0 || it.sleepMinutes > 0 }) {
         Text(t.noMonthData, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
-    // The API already returns one pre-averaged row per month. Do not average monthly averages again.
-    val bars = months.sortedBy { it.date }
+    // Remote rows are already monthly averages; local Room fallback still needs aggregation.
+    val bars = if (preAggregated) months.sortedBy { it.date } else monthlyAverages(months).map {
+        DayStat(it.month.atDay(1), totalMl = it.avgMl, feedings = it.mlDays, pee = it.avgPee10, poop = it.avgPoop10,
+            sleepMinutes = it.avgSleep)
+    }
     val cur = bars.last()
     val curName = cur.date.format(monthLabel)
     val note = @Composable { text: String ->
@@ -182,10 +186,10 @@ private fun MonthlyCharts(months: List<DayStat>) {
                 Legend(t.pee, PeeColor)
                 Legend(t.poop, PoopColor)
             }
-            note("$curName · ${tenths(cur.pee)} ${t.pee.lowercase()}, ${tenths(cur.poop)} ${t.poop.lowercase()}")
+            note(if (preAggregated) "$curName · ${cur.pee} ${t.pee.lowercase()}, ${cur.poop} ${t.poop.lowercase()}" else "$curName · ${tenths(cur.pee)} ${t.pee.lowercase()}, ${tenths(cur.poop)} ${t.poop.lowercase()}")
             Spacer(Modifier.height(12.dp))
             BarChart(bars, listOf(PeeColor to { s: DayStat -> s.pee }, PoopColor to { s: DayStat -> s.poop }), null, true,
-                format = ::tenths, xLabel = xLabel)
+                format = if (preAggregated) ({ it.toString() }) else ::tenths, xLabel = xLabel)
         }
     }
     Card(Modifier.fillMaxWidth()) {
