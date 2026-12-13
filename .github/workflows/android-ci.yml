@@ -1,6 +1,7 @@
 name: BoSip Android CI
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - feature/scoped-sync-conflict-protection
