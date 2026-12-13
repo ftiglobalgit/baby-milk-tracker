@@ -106,6 +106,17 @@ function api_save(key, upserts, deletes, date) {
   return sync_(upserts || [], deletes || [], '', date);
 }
 
+function api_chart(key, startDate, endDate) {
+  if (key !== SECRET) return { ok: false, error: 'wrong key' };
+  return withLock_(function () {
+    refreshClosedMonthSummaries_();
+    var monthly=readMonthlySummaries_(), current=Utilities.formatDate(new Date(),tz_(),'yyyy-MM');
+    var currentRows=readChartDays_(current+'-01',Utilities.formatDate(new Date(),tz_(),'yyyy-MM-dd'));
+    if(currentRows.length){var daily=currentRows.map(function(r){return [r.date,r.ml,0,0,r.sleep/60,r.pee,r.poop];});var a=monthlyAverage_(daily);monthly=monthly.filter(function(m){return m.month!==current;});monthly.push({month:current,ml:a.milk,mlN:a.milkDays,pee:a.pee,poop:a.poop,dN:a.diaperDays,sleep:a.sleep,sN:a.sleepDays});}
+    return { ok: true, daily: readChartDays_(startDate,endDate), monthly: monthly };
+  });
+}
+
 /**
  * Quick check: the script keeps a revision number that changes whenever the data changes
  * (a sync with changes, or a hand edit in the Sheet via onEdit). A phone that sends the
@@ -150,6 +161,7 @@ function sync_(upserts, deletes, rev, scopeDate) {
       var touched = applyChanges_(upserts, deletes);
       var changedTabs = readAll_(touched);
       rebuildSummaries_(changedTabs.rows, touched);
+      rebuildMonthlySummaries_(touched);
       var nextRev = bumpRev_();
       return { ok: true, rows: scopeDate ? readDate_(scopeDate).rows : readAll_().rows, rev: nextRev };
     }
@@ -520,6 +532,55 @@ function classify_(type) {
   if (poop) return 'poop';
   if (pee) return 'pee';
   return 'bottle';
+}
+
+const MONTHLY_SUMMARY_SHEET = '_BoSipMonthly';
+const MONTHLY_SUMMARY_HEADERS = ['Month','Milk avg (ml/day)','Milk days','Pee avg/day','Poop avg/day','Diaper days','Sleep avg (min/day)','Sleep days'];
+function monthlySummarySheet_(){
+  var ss=SpreadsheetApp.getActive(),sh=ss.getSheetByName(MONTHLY_SUMMARY_SHEET);
+  if(!sh){sh=ss.insertSheet(MONTHLY_SUMMARY_SHEET);sh.getRange(1,1,1,MONTHLY_SUMMARY_HEADERS.length).setValues([MONTHLY_SUMMARY_HEADERS]).setFontWeight('bold');sh.hideSheet();}
+  return sh;
+}
+function monthIso_(name){var m=name.match(MONTH_TAB);return m?m[2]+'-'+('0'+m[1]).slice(-2):'';}
+function monthlyAverage_(values){
+  var milk=values.filter(function(r){return Number(r[1])>0;});
+  var diapers=values.filter(function(r){return Number(r[5])+Number(r[6])>0;});
+  var sleeps=values.filter(function(r){return Number(r[4])>0;});
+  function avg(rows,index,scale){return rows.length?Math.round(rows.reduce(function(a,r){return a+(Number(r[index])||0);},0)/rows.length*(scale||1)):0;}
+  return {milk:avg(milk,1),milkDays:milk.length,pee:avg(diapers,5),poop:avg(diapers,6),diaperDays:diapers.length,sleep:avg(sleeps,4,60),sleepDays:sleeps.length};
+}
+function writeMonthlySummary_(month,values){
+  var sh=monthlySummarySheet_(),last=sh.getLastRow(),row=0;
+  if(last>1){var found=sh.getRange(2,1,last-1,1).createTextFinder(month).matchEntireCell(true).findNext();if(found)row=found.getRow();}
+  var a=monthlyAverage_(values);
+  sh.getRange(row||last+1,1,1,MONTHLY_SUMMARY_HEADERS.length).setValues([[month,a.milk,a.milkDays,a.pee,a.poop,a.diaperDays,a.sleep,a.sleepDays]]);
+}
+function rebuildMonthlySummaries_(onlyTabs){
+  var current=Utilities.formatDate(new Date(),tz_(),'yyyy-MM');
+  monthTabs_().forEach(function(sh){
+    if(onlyTabs&&!onlyTabs[sh.getName()])return;
+    var month=monthIso_(sh.getName());if(!month||month>=current)return;
+    var n=dataRowCount_(sh);if(!n)return;
+    var values=sh.getRange(2,SUMMARY_COL,n,7).getValues().filter(function(r){return fromSheetDate_(r[0]).slice(0,7)===month;});
+    writeMonthlySummary_(month,values);
+  });
+}
+function refreshClosedMonthSummaries_(){rebuildMonthlySummaries_(null);}
+function readChartDays_(startDate,endDate){
+  if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(startDate||'')||!/^\\d{4}-\\d{2}-\\d{2}$/.test(endDate||'')||startDate>endDate)throw new Error('Invalid chart range');
+  var out=[];
+  monthTabs_().forEach(function(sh){
+    var month=monthIso_(sh.getName());if(!month||month>endDate.slice(0,7)||month<startDate.slice(0,7))return;
+    var n=dataRowCount_(sh);if(!n)return;
+    sh.getRange(2,SUMMARY_COL,n,7).getValues().forEach(function(r){
+      var date=fromSheetDate_(r[0]);if(date>=startDate&&date<=endDate)out.push({date:date,ml:Number(r[1])||0,sleep:Math.round((Number(r[4])||0)*60),pee:Number(r[5])||0,poop:Number(r[6])||0});
+    });
+  });
+  out.sort(function(a,b){return a.date.localeCompare(b.date);});return out;
+}
+function readMonthlySummaries_(){
+  var sh=monthlySummarySheet_(),last=sh.getLastRow();if(last<2)return [];
+  return sh.getRange(2,1,last-1,MONTHLY_SUMMARY_HEADERS.length).getValues().filter(function(r){return r[0];}).map(function(r){return {month:String(r[0]),ml:Number(r[1])||0,mlN:Number(r[2])||0,pee:Number(r[3])||0,poop:Number(r[4])||0,dN:Number(r[5])||0,sleep:Number(r[6])||0,sN:Number(r[7])||0};}).sort(function(a,b){return a.month.localeCompare(b.month);});
 }
 
 /** Writes the per-day totals (columns H-N) and a chart on every month tab. */
