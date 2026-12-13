@@ -151,7 +151,7 @@ function sync_(upserts, deletes, rev, scopeDate) {
       var changedTabs = readAll_(touched);
       rebuildSummaries_(changedTabs.rows, touched);
       var nextRev = bumpRev_();
-      return { ok: true, rows: scopeDate ? readDate_(scopeDate).rows : all.rows, rev: nextRev };
+      return { ok: true, rows: scopeDate ? readDate_(scopeDate).rows : readAll_().rows, rev: nextRev };
     }
     return { ok: true, rows: scopeDate ? readDate_(scopeDate).rows : readAll_().rows, rev: rev_() };
   });
