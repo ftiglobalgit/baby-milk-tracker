@@ -657,7 +657,12 @@ function normalizeMonthValue_(value){
 }
 function readMonthlySummaries_(){
   var sh=monthlySummarySheet_(),last=sh.getLastRow();if(last<2)return [];
-  return sh.getRange(2,1,last-1,MONTHLY_SUMMARY_HEADERS.length).getValues().filter(function(r){return r[0];}).map(function(r){return {month:normalizeMonthValue_(r[0]),ml:Number(r[1])||0,mlN:Number(r[2])||0,pee:Number(r[3])||0,poop:Number(r[4])||0,dN:Number(r[5])||0,sleep:Number(r[6])||0,sN:Number(r[7])||0};}).filter(function(r){return /^\d{4}-\d{2}$/.test(r.month);}).sort(function(a,b){return a.month.localeCompare(b.month);});
+  var byMonth={};
+  sh.getRange(2,1,last-1,MONTHLY_SUMMARY_HEADERS.length).getValues().forEach(function(r){
+    var month=normalizeMonthValue_(r[0]);if(!/^\d{4}-\d{2}$/.test(month))return;
+    byMonth[month]={month:month,ml:Number(r[1])||0,mlN:Number(r[2])||0,pee:Number(r[3])||0,poop:Number(r[4])||0,dN:Number(r[5])||0,sleep:Number(r[6])||0,sN:Number(r[7])||0};
+  });
+  return Object.keys(byMonth).sort().map(function(month){return byMonth[month];});
 }
 
 /** Writes the per-day totals (columns H-N) and a chart on every month tab. */
