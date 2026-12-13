@@ -72,7 +72,7 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
     val selectedDate = MutableStateFlow(LocalDate.now())
     init {
         viewModelScope.launch { selectedDate.drop(1).distinctUntilChanged().collect { syncNow(it) } }
-        viewModelScope.launch { chartDays.distinctUntilChanged().collect { loadChartHistory(it) } }
+        viewModelScope.launch { chartDays.collect { loadChartHistory(it) } }
     }
     val chartDays = MutableStateFlow(7)
     val chartHistory = MutableStateFlow<List<DayStat>?>(null)
