@@ -350,8 +350,9 @@ function readDate_(iso) {
       var date = fromSheetDate_(r[COL.date]), type = String(r[COL.type]).trim();
       if (!date || !type) return;
       var time = fromSheetTime_(r[COL.time]) || '12:00', end = fromSheetTime_(r[COL.end]);
-      var isPrevSleep = date === prevIso && classify_(type) === 'sleep' && end && end < time;
-      if (date !== iso && !isPrevSleep) return;
+      var isPrevSleep = date === prevIso && classify_(type) === 'sleep' && (!end || end < time);
+      var isPrevPrep = date === prevIso && classify_(type) === 'prep';
+      if (date !== iso && !isPrevSleep && !isPrevPrep) return;
       if (!r[COL.uid]) { r[COL.uid] = Utilities.getUuid(); r[COL.updated] = now; sh.getRange(g.start + i, COL.uid + 1, 1, 2).setValues([[r[COL.uid], r[COL.updated]]]); }
       var mlCell = r[COL.ml], approx = /~/.test(String(formats[i][0]));
       if (typeof mlCell === 'string' && /^\s*~\s*\d+/.test(mlCell)) {
