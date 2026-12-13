@@ -53,7 +53,7 @@ function doGet(e) {
  * Set AUTO_UPDATE = false to always use the embedded page.
  */
 var AUTO_UPDATE = true;
-var API_VERSION = 2; // scoped day sync and conflict-safe writes
+var API_VERSION = 3; // scoped day sync and conflict-safe writes
 var PAGE_URL = 'https://raw.githubusercontent.com/ftiglobalgit/baby-milk-tracker/main/apps-script/page.html';
 
 var pageSrc_ = 'built-in';
@@ -106,6 +106,17 @@ function api_save(key, upserts, deletes, date) {
   return sync_(upserts || [], deletes || [], '', date);
 }
 
+function api_chart(key, startDate, endDate) {
+  if (key !== SECRET) return { ok: false, error: 'wrong key' };
+  return withLock_(function () {
+    refreshClosedMonthSummaries_();
+    var monthly=readMonthlySummaries_(), current=Utilities.formatDate(new Date(),tz_(),'yyyy-MM');
+    var currentRows=readChartDays_(current+'-01',Utilities.formatDate(new Date(),tz_(),'yyyy-MM-dd'));
+    if(currentRows.length){var daily=currentRows.map(function(r){return [r.date,r.ml,0,0,r.sleep/60,r.pee,r.poop];});var a=monthlyAverage_(daily);monthly=monthly.filter(function(m){return m.month!==current;});monthly.push({month:current,ml:a.milk,mlN:a.milkDays,pee:a.pee,poop:a.poop,dN:a.diaperDays,sleep:a.sleep,sN:a.sleepDays});}
+    return { ok: true, daily: readChartDays_(startDate,endDate), monthly: monthly };
+  });
+}
+
 /**
  * Quick check: the script keeps a revision number that changes whenever the data changes
  * (a sync with changes, or a hand edit in the Sheet via onEdit). A phone that sends the
@@ -139,6 +150,7 @@ function onEdit(e) {
       }
     }
     bumpRev_();
+    var touched = {}; touched[sh.getName()] = true; rebuildMonthlySummaries_(touched);
   } catch (err) {}
 }
 
@@ -150,6 +162,7 @@ function sync_(upserts, deletes, rev, scopeDate) {
       var touched = applyChanges_(upserts, deletes);
       var changedTabs = readAll_(touched);
       rebuildSummaries_(changedTabs.rows, touched);
+      rebuildMonthlySummaries_(touched);
       var nextRev = bumpRev_();
       return { ok: true, rows: scopeDate ? readDate_(scopeDate).rows : readAll_().rows, rev: nextRev };
     }
@@ -522,6 +535,59 @@ function classify_(type) {
   return 'bottle';
 }
 
+const MONTHLY_SUMMARY_SHEET = '_BoSipMonthly';
+const MONTHLY_SUMMARY_HEADERS = ['Month','Milk avg (ml/day)','Milk days','Pee avg/day','Poop avg/day','Diaper days','Sleep avg (min/day)','Sleep days'];
+function monthlySummarySheet_(){
+  var ss=SpreadsheetApp.getActive(),sh=ss.getSheetByName(MONTHLY_SUMMARY_SHEET);
+  if(!sh){sh=ss.insertSheet(MONTHLY_SUMMARY_SHEET);sh.getRange(1,1,1,MONTHLY_SUMMARY_HEADERS.length).setValues([MONTHLY_SUMMARY_HEADERS]).setFontWeight('bold');sh.hideSheet();}
+  return sh;
+}
+function monthIso_(name){var m=name.match(MONTH_TAB);return m?m[2]+'-'+('0'+m[1]).slice(-2):'';}
+function monthlyAverage_(values){
+  var milk=values.filter(function(r){return Number(r[1])>0;});
+  var diapers=values.filter(function(r){return Number(r[5])+Number(r[6])>0;});
+  var sleeps=values.filter(function(r){return Number(r[4])>0;});
+  function avg(rows,index,scale){return rows.length?Math.round(rows.reduce(function(a,r){return a+(Number(r[index])||0);},0)/rows.length*(scale||1)):0;}
+  return {milk:avg(milk,1),milkDays:milk.length,pee:avg(diapers,5),poop:avg(diapers,6),diaperDays:diapers.length,sleep:avg(sleeps,4,60),sleepDays:sleeps.length};
+}
+function writeMonthlySummary_(month,values){
+  var sh=monthlySummarySheet_(),last=sh.getLastRow(),row=0;
+  if(last>1){var found=sh.getRange(2,1,last-1,1).createTextFinder(month).matchEntireCell(true).findNext();if(found)row=found.getRow();}
+  var a=monthlyAverage_(values);
+  sh.getRange(row||last+1,1,1,MONTHLY_SUMMARY_HEADERS.length).setValues([[month,a.milk,a.milkDays,a.pee,a.poop,a.diaperDays,a.sleep,a.sleepDays]]);
+}
+function rebuildMonthlySummaries_(onlyTabs){
+  var current=Utilities.formatDate(new Date(),tz_(),'yyyy-MM');
+  monthTabs_().forEach(function(sh){
+    if(onlyTabs&&!onlyTabs[sh.getName()])return;
+    var month=monthIso_(sh.getName());if(!month||month>=current)return;
+    var n=dataRowCount_(sh),values=n?sh.getRange(2,SUMMARY_COL,n,7).getValues().filter(function(r){return fromSheetDate_(r[0]).slice(0,7)===month;}):[];
+    writeMonthlySummary_(month,values);
+  });
+}
+function refreshClosedMonthSummaries_(){
+  var current=Utilities.formatDate(new Date(),tz_(),'yyyy-MM'),summary=monthlySummarySheet_(),last=summary.getLastRow(),known={};
+  if(last>1)summary.getRange(2,1,last-1,1).getValues().forEach(function(r){if(r[0])known[String(r[0])]=true;});
+  var missing={};monthTabs_().forEach(function(sh){var month=monthIso_(sh.getName());if(month&&month<current&&!known[month])missing[sh.getName()]=true;});
+  rebuildMonthlySummaries_(missing);
+}
+function readChartDays_(startDate,endDate){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(startDate||'')||!/^\d{4}-\d{2}-\d{2}$/.test(endDate||'')||startDate>endDate)throw new Error('Invalid chart range');
+  var out=[];
+  monthTabs_().forEach(function(sh){
+    var month=monthIso_(sh.getName());if(!month||month>endDate.slice(0,7)||month<startDate.slice(0,7))return;
+    var n=dataRowCount_(sh);if(!n)return;
+    sh.getRange(2,SUMMARY_COL,n,7).getValues().forEach(function(r){
+      var date=fromSheetDate_(r[0]);if(date>=startDate&&date<=endDate)out.push({date:date,ml:Number(r[1])||0,sleep:Math.round((Number(r[4])||0)*60),pee:Number(r[5])||0,poop:Number(r[6])||0});
+    });
+  });
+  out.sort(function(a,b){return a.date.localeCompare(b.date);});return out;
+}
+function readMonthlySummaries_(){
+  var sh=monthlySummarySheet_(),last=sh.getLastRow();if(last<2)return [];
+  return sh.getRange(2,1,last-1,MONTHLY_SUMMARY_HEADERS.length).getValues().filter(function(r){return r[0];}).map(function(r){return {month:String(r[0]),ml:Number(r[1])||0,mlN:Number(r[2])||0,pee:Number(r[3])||0,poop:Number(r[4])||0,dN:Number(r[5])||0,sleep:Number(r[6])||0,sN:Number(r[7])||0};}).sort(function(a,b){return a.month.localeCompare(b.month);});
+}
+
 /** Writes the per-day totals (columns H-N) and a chart on every month tab. */
 function minutesOf_(hhmm) { var p = hhmm.split(':'); return Number(p[0]) * 60 + Number(p[1]); }
 
@@ -766,9 +832,9 @@ const PAGE_HTML = String.raw`<!DOCTYPE html>
 <div id="modal" class="modal hidden"><div class="sheet" id="sheet"></div></div>
 
 <script>
-var WEB_VERSION = '4.0.2';
+var WEB_VERSION = '4.0.4';
 var PAGE_SRC = '__PAGE_SRC__'; // where the server got this page: GitHub or built-in (reason)
-var NEEDS_API = 1; // must be <= API_VERSION in Code.gs
+var NEEDS_API = 3; // must be <= API_VERSION in Code.gs
 var EXEC_URL = '__EXEC_URL__'; // filled in by the script when the page is served
 // Storage can be blocked in some embedded/private browsers: fall back to memory.
 var store = (function(){ var mem={}; try { localStorage.setItem('bmt_t','1'); localStorage.removeItem('bmt_t'); return localStorage; }
@@ -898,7 +964,7 @@ function ongoing(){ var x=lastSleep(); return x && !x.end ? x : null; }
  * google.script.run is only a fallback: Safari on iPhone often blocks it ("NetworkError ... HTTP 0").
  */
 function call(fn, args, done){
-  var body = fn === 'api_load' ? { key: args[0], action: 'load', rev: args[1] } : { key: args[0], upserts: args[1], deletes: args[2] };
+  var body = fn === 'api_load' ? { key: args[0], action: 'load', rev: args[1], date: args[2] } : { key: args[0], upserts: args[1], deletes: args[2], date: args[3] };
   if (window.fetch && /^https:/.test(EXEC_URL)) {
     fetch(EXEC_URL, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
       .then(function(r){ if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
@@ -913,16 +979,20 @@ function viaScriptRun(fn, args, done, firstErr){
 }
 function load(){
   status(t().loading);
-  // Send the revision of the cached rows: if the Sheet hasn't changed, it answers "unchanged" quickly.
-  call('api_load', [S.key, S.rows.length ? (store.getItem('bmt_rev') || '') : ''], function(res){
+  // Fetch only the selected day from its month tab. The revision is cached per date.
+  call('api_load', [S.key, store.getItem('bmt_rows') ? (store.getItem('bmt_rev_'+S.date) || '') : '', S.date], function(res){
     if (!res.ok) { if (res.error==='wrong key') return showLogin(t().wrong); status(t().failed(res.error), true); return; }
-    if (!res.unchanged) { S.rows = res.rows; cacheRows(res.rev); }
+    if (!res.unchanged) {
+      var prev = S.rows.filter(function(r){ return r.date !== S.date && !(kind(r)==='sleep' && r.end && iso(new Date(endTs(r)))===S.date); });
+      S.rows = prev.concat(res.rows);
+      cacheRows(res.rev, S.date);
+    }
     lastSync=nowHM(); status(t().synced(lastSync)); render();
   });
 }
 /** Keeps the last rows on the device so a reload shows them at once. */
-function cacheRows(rev){
-  try { store.setItem('bmt_rows', JSON.stringify(S.rows)); store.setItem('bmt_rev', rev || ''); } catch(e) { store.removeItem('bmt_rows'); store.removeItem('bmt_rev'); }
+function cacheRows(rev, date){
+  try { store.setItem('bmt_rows', JSON.stringify(S.rows)); store.setItem('bmt_rev_'+date, rev || ''); } catch(e) { store.removeItem('bmt_rows'); }
 }
 function save(upserts, deletes){
   // Show the change right away, then replace with what the Sheet returns.
@@ -930,9 +1000,10 @@ function save(upserts, deletes){
   upserts.forEach(function(u){del[u.uid]=1;});
   S.rows = S.rows.filter(function(r){return !del[r.uid];}).concat(upserts);
   render(); status(t().saving);
-  call('api_save', [S.key, upserts, deletes||[]], function(res){
+  call('api_save', [S.key, upserts, deletes||[], S.date], function(res){
     if (!res.ok) { status(t().failed(res.error), true); return; }
-    S.rows = res.rows; cacheRows(res.rev); lastSync=nowHM(); status(t().synced(lastSync)); render();
+    var other = S.rows.filter(function(r){ return r.date !== S.date && !(kind(r)==='sleep' && r.end && iso(new Date(endTs(r)))===S.date); });
+    S.rows = other.concat(res.rows); cacheRows(res.rev, S.date); lastSync=nowHM(); status(t().synced(lastSync)); render();
   });
 }
 var lastSync='';
@@ -1007,43 +1078,45 @@ function render(){
   $('homeTip').textContent=L.homeTip; $('logout').textContent=L.logout;
   $('aboutLabel').textContent=L.about; $('aboutText').textContent=L.aboutText();
 }
+var chartRequest=0;
 function renderMonthly(){
-  var L=t(), today=todayISO(), p=today.split('-'), months=[];
-  for (var k=11;k>=0;k--){
-    var first=iso(new Date(+p[0], p[1]-1-k, 1)), fed=[], dia=[], sl=[], d=first;
-    while (d.slice(0,7)===first.slice(0,7) && d<=today){ var s=stats(d); if(s.bottles>0) fed.push(s); if(s.pee+s.poop>0) dia.push(s); if(s.sleep>0) sl.push(s); d=addDays(d,1); }
-    function avg(list,f,sc){ return list.length?Math.round(list.reduce(function(a,s){return a+f(s);},0)*sc/list.length):0; }
-    months.push({d:first, ml:avg(fed,function(s){return s.ml;},1), mlN:fed.length, pee:avg(dia,function(s){return s.pee;},10), poop:avg(dia,function(s){return s.poop;},10), dN:dia.length, sl:avg(sl,function(s){return s.sleep;},1), sN:sl.length});
-  }
-  while (months.length && !months[0].mlN && !months[0].dN && !months[0].sN) months.shift();
-  var lab=function(x){var q=x.split('-'); return (+q[1])+'/'+q[0].slice(2);};
-  var ten=function(v){return v%10?(v/10).toFixed(1):String(v/10);};
-  if (!months.length){ ['sMilk','sSleep','sDiaper'].forEach(function(id){$(id).textContent=L.noMonth;}); ['chMilk','chSleep','chDiaper'].forEach(function(id){$(id).innerHTML='';}); }
-  else {
-    var c=months[months.length-1], cn=lab(c.d), ds=months.map(function(m){return m.d;});
-    $('sMilk').textContent=L.monthNote(cn, c.ml+' ml', c.mlN);
-    $('chMilk').innerHTML=chart(ds,[months.map(function(m){return m.ml;})],['var(--p)'],0,function(v){return v;},lab,true);
-    $('sDiaper').textContent=L.monthNote(cn, ten(c.pee)+' '+L.peeW+', '+ten(c.poop)+' '+L.poopW, c.dN);
-    $('chDiaper').innerHTML=chart(ds,[months.map(function(m){return m.pee;}),months.map(function(m){return m.poop;})],['var(--pee)','var(--poop)'],0,ten,lab,true);
-  }
-  $('sleepCard').classList.add('hidden'); $('cMilk').textContent=L.milkByMonth; $('cDiaper').textContent=L.diapersByMonth;
+  var L=t(),today=todayISO(),p=today.split('-'),first=iso(new Date(+p[0],p[1]-12,1)),request=++chartRequest;
+  call('api_chart',[S.key,first,today],function(res){
+    if(request!==chartRequest||!res||!res.ok)return;
+    var months=(res.monthly||[]).filter(function(m){return m.month>=first.slice(0,7)&&m.month<=today.slice(0,7);});
+    while(months.length>12)months.shift();
+    var lab=function(x){var q=x.split('-');return (+q[1])+'/'+q[0].slice(2);};
+    var ten=function(v){return v%10?(v/10).toFixed(1):String(v/10);};
+    if(!months.length){['sMilk','sSleep','sDiaper'].forEach(function(id){$(id).textContent=L.noMonth;});['chMilk','chSleep','chDiaper'].forEach(function(id){$(id).innerHTML='';});}
+    else{var c=months[months.length-1],cn=lab(c.month+'-01'),ds=months.map(function(m){return m.month+'-01';});
+      $('sMilk').textContent=L.monthNote(cn,c.ml+' ml',c.mlN);
+      $('chMilk').innerHTML=chart(ds,[months.map(function(m){return m.ml;})],['var(--p)'],0,function(v){return v;},lab,true);
+      $('sDiaper').textContent=L.monthNote(cn,ten(c.pee)+' '+L.peeW+', '+ten(c.poop)+' '+L.poopW,c.dN);
+      $('chDiaper').innerHTML=chart(ds,[months.map(function(m){return m.pee;}),months.map(function(m){return m.poop;})],['var(--pee)','var(--poop)'],0,ten,lab,true);
+    }
+  });
+  $('sleepCard').classList.add('hidden');$('cMilk').textContent=L.milkByMonth;$('cDiaper').textContent=L.diapersByMonth;
 }
 function renderProgress(){
-  if (S.range===0) return renderMonthly();
+  if(S.range===0)return renderMonthly();
   $('sleepCard').classList.remove('hidden');
-  var L=t(), days=[], d=todayISO();
-  for (var i=S.range-1;i>=0;i--) days.push(addDays(d,-i));
-  var st=days.map(stats);
-  var fed=st.filter(function(s){return s.bottles>0;}), slept=st.filter(function(s){return s.sleep>0;});
-  var avgMl = fed.length?Math.round(fed.reduce(function(a,s){return a+s.ml;},0)/fed.length):0;
-  var avgSl = slept.length?Math.round(slept.reduce(function(a,s){return a+s.sleep;},0)/slept.length):0;
-  $('cMilk').textContent=L.milkPerDay; $('sMilk').textContent=L.milkSum(avgMl, fed.length);
-  $('chMilk').innerHTML=chart(days,[st.map(function(s){return s.ml;})],['var(--p)'],avgMl,function(v){return v;});
-  $('cSleep').textContent=L.sleepPerDay; $('sSleep').textContent=L.sleepSum(avgSl, slept.length);
-  $('chSleep').innerHTML=chart(days,[st.map(function(s){return s.sleep;})],['var(--sleep)'],avgSl,function(v){return dur(v);});
-  var pe=st.reduce(function(a,s){return a+s.pee;},0), po=st.reduce(function(a,s){return a+s.poop;},0);
-  $('cDiaper').textContent=L.diapersPerDay; $('sDiaper').textContent=L.diaperSum(pe,po,S.range);
-  $('chDiaper').innerHTML=chart(days,[st.map(function(s){return s.pee;}),st.map(function(s){return s.poop;})],['var(--pee)','var(--poop)'],0,function(v){return v;});
+  var L=t(),days=[],today=todayISO(),request=++chartRequest;
+  for(var i=S.range-1;i>=0;i--)days.push(addDays(today,-i));
+  call('api_chart',[S.key,days[0],days[days.length-1]],function(res){
+    if(request!==chartRequest||!res||!res.ok)return;
+    var byDate={};(res.daily||[]).forEach(function(r){byDate[r.date]=r;});
+    var st=days.map(function(d){var r=byDate[d]||{};return {ml:r.ml||0,sleep:r.sleep||0,pee:r.pee||0,poop:r.poop||0};});
+    var fed=st.filter(function(s){return s.ml>0;}),slept=st.filter(function(s){return s.sleep>0;});
+    var avgMl=fed.length?Math.round(fed.reduce(function(a,s){return a+s.ml;},0)/fed.length):0;
+    var avgSl=slept.length?Math.round(slept.reduce(function(a,s){return a+s.sleep;},0)/slept.length):0;
+    $('cMilk').textContent=L.milkPerDay;$('sMilk').textContent=L.milkSum(avgMl,fed.length);
+    $('chMilk').innerHTML=chart(days,[st.map(function(s){return s.ml;})],['var(--p)'],avgMl,function(v){return v;});
+    $('cSleep').textContent=L.sleepPerDay;$('sSleep').textContent=L.sleepSum(avgSl,slept.length);
+    $('chSleep').innerHTML=chart(days,[st.map(function(s){return s.sleep;})],['var(--sleep)'],avgSl,function(v){return dur(v);});
+    var pe=st.reduce(function(a,s){return a+s.pee;},0),po=st.reduce(function(a,s){return a+s.poop;},0);
+    $('cDiaper').textContent=L.diapersPerDay;$('sDiaper').textContent=L.diaperSum(pe,po,S.range);
+    $('chDiaper').innerHTML=chart(days,[st.map(function(s){return s.pee;}),st.map(function(s){return s.poop;})],['var(--pee)','var(--poop)'],0,function(v){return v;});
+  });
 }
 function chart(days, series, colors, avg, fmt, lab, showAll){
   var W=340,H=190,L=34,B=18,Tp=12, cw=W-L, ch=H-B-Tp;
@@ -1139,8 +1212,8 @@ function wire(r, build){
 // ---- events ----
 function showLogin(err){ $('app').classList.add('hidden'); $('login').classList.remove('hidden'); $('lPass').textContent=t().password; $('lErr').textContent=err||''; }
 $('lBtn').onclick=function(){ S.rows=[]; store.removeItem('bmt_rows'); store.removeItem('bmt_rev'); S.key=$('pass').value.trim(); store.setItem('bmt_key',S.key); $('login').classList.add('hidden'); $('app').classList.remove('hidden'); load(); };
-$('prev').onclick=function(){ S.date=addDays(S.date,-1); render(); };
-$('next').onclick=function(){ if (S.date<todayISO()) { S.date=addDays(S.date,1); render(); } };
+$('prev').onclick=function(){ S.date=addDays(S.date,-1); render(); load(); };
+$('next').onclick=function(){ if (S.date<todayISO()) { S.date=addDays(S.date,1); render(); load(); } };
 $('tDay').onclick=function(){ S.view='day'; render(); };
 $('tProg').onclick=function(){ S.view='progress'; render(); };
 $('tSet').onclick=function(){ S.view='settings'; render(); };
