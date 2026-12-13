@@ -1,3 +1,4 @@
+# Triggered main release build after merging Android update automation.
 name: BoSip Android CI
 
 on:
