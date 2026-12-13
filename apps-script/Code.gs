@@ -615,7 +615,7 @@ function monthlyAverage_(values){
 }
 function writeMonthlySummary_(month,values){
   var sh=monthlySummarySheet_(),last=sh.getLastRow(),row=0;
-  if(last>1){var found=sh.getRange(2,1,last-1,1).createTextFinder(month).matchEntireCell(true).findNext();if(found)row=found.getRow();}
+  if(last>1){sh.getRange(2,1,last-1,1).getValues().some(function(r,i){if(normalizeMonthValue_(r[0])===month){row=i+2;return true;}return false;});}
   var a=monthlyAverage_(values);
   sh.getRange(row||last+1,1,1,MONTHLY_SUMMARY_HEADERS.length).setValues([[month,a.milk,a.milkDays,a.pee,a.poop,a.diaperDays,a.sleep,a.sleepDays]]);
 }
@@ -630,9 +630,9 @@ function rebuildMonthlySummaries_(onlyTabs){
 }
 function refreshClosedMonthSummaries_(){
   var current=Utilities.formatDate(new Date(),tz_(),'yyyy-MM'),summary=monthlySummarySheet_(),last=summary.getLastRow(),known={};
-  if(last>1)summary.getRange(2,1,last-1,1).getValues().forEach(function(r){if(r[0])known[String(r[0])]=true;});
+  if(last>1)summary.getRange(2,1,last-1,1).getValues().forEach(function(r){var month=normalizeMonthValue_(r[0]);if(month)known[month]=true;});
   var missing={};monthTabs_().forEach(function(sh){var month=monthIso_(sh.getName());if(month&&month<current&&!known[month])missing[sh.getName()]=true;});
-  rebuildMonthlySummaries_(missing);
+  if(Object.keys(missing).length)rebuildMonthlySummaries_(missing);
 }
 function readChartDays_(startDate,endDate){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(startDate||'')||!/^\d{4}-\d{2}-\d{2}$/.test(endDate||'')||startDate>endDate)throw new Error('Invalid chart range');
