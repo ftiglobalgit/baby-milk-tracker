@@ -304,7 +304,7 @@ function findRowsByUid_(uids) {
     keys.forEach(function (uid) {
       idRange.createTextFinder(uid).matchEntireCell(true).findAll().forEach(function (cell) {
         var values = sh.getRange(cell.getRow(), 1, 1, NCOL).getValues()[0];
-        where[uid] = { sheet: sh, row: cell.getRow(), updated: Number(values[COL.updated]) || 0 };
+        where[uid] = { sheet: sh, row: cell.getRow(), date: fromSheetDate_(values[COL.date]), updated: Number(values[COL.updated]) || 0 };
       });
     });
   });
@@ -439,7 +439,7 @@ function applyChanges_(upserts, deletes) {
     var row = [toSheetDate_(u.date), u.time, u.type, isBottle_(u.type) ? u.ml : '', uid, incoming, u.end || ''];
     var target = tabName_(u.date);
     touch(u.date);
-    if (at) touched[at.sheet.getName()] = true;
+    if (at && at.date) touch(at.date);
     if (at && at.sheet.getName() === target) {
       at.sheet.getRange(at.row, 1, 1, NCOL).setValues([row]);
       at.sheet.getRange(at.row, COL.ml + 1).setNumberFormat(mlFormat_(u));
@@ -458,7 +458,7 @@ function applyChanges_(upserts, deletes) {
     if (!shouldApplyDelete_(incoming, at ? at.updated : 0, oldTomb ? oldTomb.updated : 0)) return;
     if (at) {
       toDelete.push(at);
-      touched[at.sheet.getName()] = true;
+      if (at.date) touch(at.date);
     }
     putTombstone_(tomb, uid, incoming);
   });
