@@ -134,8 +134,8 @@ function sync_(upserts, deletes, rev, scopeDate) {
     if (!changed && rev && rev === rev_()) return { ok: true, unchanged: true, rev: rev };
     if (changed) {
       var touched = applyChanges_(upserts, deletes);
-      var all = readAll_();
-      rebuildSummaries_(all.rows, touched);
+      var changedTabs = readAll_(touched);
+      rebuildSummaries_(changedTabs.rows, touched);
       var nextRev = bumpRev_();
       return { ok: true, rows: scopeDate ? readDate_(scopeDate).rows : all.rows, rev: nextRev };
     }
@@ -235,9 +235,10 @@ function dataRowCount_(sh) {
  * Reads every entry from every month tab. Rows typed by hand get an id.
  * Returns { rows: [...], where: { uid: {sheet, row} } }.
  */
-function readAll_() {
+function readAll_(onlyTabs) {
   var rows = [], where = {};
   monthTabs_().forEach(function (sh) {
+    if (onlyTabs && !onlyTabs[sh.getName()]) return;
     var n = dataRowCount_(sh);
     if (!n) return;
     var range = sh.getRange(2, 1, n, NCOL);
@@ -274,6 +275,26 @@ function readAll_() {
     }
   });
   return { rows: rows, where: where };
+}
+
+/** Locate only the requested UIDs by searching the ID column; avoid reading every row of every tab. */
+function findRowsByUid_(uids) {
+  var wanted = {};
+  uids.forEach(function (uid) { if (uid) wanted[String(uid)] = true; });
+  var where = {}, keys = Object.keys(wanted);
+  if (!keys.length) return where;
+  monthTabs_().forEach(function (sh) {
+    var last = sh.getLastRow();
+    if (last < 2) return;
+    var idRange = sh.getRange(2, COL.uid + 1, last - 1, 1);
+    keys.forEach(function (uid) {
+      idRange.createTextFinder(uid).matchEntireCell(true).findAll().forEach(function (cell) {
+        var values = sh.getRange(cell.getRow(), 1, 1, NCOL).getValues()[0];
+        where[uid] = { sheet: sh, row: cell.getRow(), updated: Number(values[COL.updated]) || 0 };
+      });
+    });
+  });
+  return where;
 }
 
 const TOMBSTONE_SHEET = '_BoSipDeleted';
@@ -319,48 +340,52 @@ function clearTombstone_(state, uid) {
 /** Reads only one month tab and returns entries for one local calendar day. */
 function readDate_(iso) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || '')) throw new Error('Invalid sync date');
-  var sh = SpreadsheetApp.getActive().getSheetByName(tabName_(iso));
-  if (!sh) return { rows: [] };
-  var n = dataRowCount_(sh);
-  if (!n) return { rows: [] };
   var prev = new Date(iso + 'T00:00:00Z');
   prev.setUTCDate(prev.getUTCDate() - 1);
   var prevIso = prev.toISOString().slice(0, 10);
-  var targetDates = [iso, prevIso], rowNumbers = {};
-  targetDates.forEach(function (d) {
-    var sheetDate = Utilities.formatDate(toSheetDate_(d), tz_(), 'dd/MM/yyyy');
-    [sheetDate, d].forEach(function (value) {
-      sh.getRange(2, 1, n, 1).createTextFinder(value).matchEntireCell(true).findAll()
-        .forEach(function (cell) { rowNumbers[cell.getRow()] = true; });
-    });
-  });
-  var indexes = Object.keys(rowNumbers).map(Number).sort(function (a, b) { return a - b; });
+  var tabNames = {};
+  tabNames[tabName_(iso)] = true;
+  tabNames[tabName_(prevIso)] = true;
   var rows = [], now = Date.now();
-  // Batch adjacent matches so only rows from the selected day (plus prior-day sleep candidates) are read.
-  var groups = [];
-  indexes.forEach(function (row) {
-    var last = groups[groups.length - 1];
-    if (last && row === last.start + last.count) last.count++;
-    else groups.push({ start: row, count: 1 });
-  });
-  groups.forEach(function (g) {
-    var values = sh.getRange(g.start, 1, g.count, NCOL).getValues();
-    var formats = sh.getRange(g.start, COL.ml + 1, g.count, 1).getNumberFormats();
-    values.forEach(function (r, i) {
-      var date = fromSheetDate_(r[COL.date]), type = String(r[COL.type]).trim();
-      if (!date || !type) return;
-      var time = fromSheetTime_(r[COL.time]) || '12:00', end = fromSheetTime_(r[COL.end]);
-      var isPrevSleep = date === prevIso && classify_(type) === 'sleep' && (!end || end < time);
-      var isPrevPrep = date === prevIso && classify_(type) === 'prep';
-      if (date !== iso && !isPrevSleep && !isPrevPrep) return;
-      if (!r[COL.uid]) { r[COL.uid] = Utilities.getUuid(); r[COL.updated] = now; sh.getRange(g.start + i, COL.uid + 1, 1, 2).setValues([[r[COL.uid], r[COL.updated]]]); }
-      var mlCell = r[COL.ml], approx = /~/.test(String(formats[i][0]));
-      if (typeof mlCell === 'string' && /^\s*~\s*\d+/.test(mlCell)) {
-        mlCell = Number(mlCell.replace(/[^\d.]/g, '')); approx = true;
-        sh.getRange(g.start + i, COL.ml + 1).setValue(mlCell).setNumberFormat(APPROX_FORMAT);
-      }
-      rows.push({ uid: String(r[COL.uid]), date: date, time: time, type: type, ml: Number(mlCell) || 0,
-        updated: Number(r[COL.updated]) || 0, end: end, approx: approx });
+  monthTabs_().forEach(function (sh) {
+    if (!tabNames[sh.getName()]) return;
+    var last = sh.getLastRow();
+    if (last < 2) return;
+    // Scan only column A to locate this date and the adjacent-day context rows.
+    var dateValues = sh.getRange(2, 1, last - 1, 1).getValues(), matched = [];
+    dateValues.forEach(function (cell, i) {
+      var date = fromSheetDate_(cell[0]);
+      if (date === iso || date === prevIso) matched.push(i + 2);
+    });
+    var groups = [];
+    matched.forEach(function (row) {
+      var lastGroup = groups[groups.length - 1];
+      if (lastGroup && row === lastGroup.start + lastGroup.count) lastGroup.count++;
+      else groups.push({ start: row, count: 1 });
+    });
+    groups.forEach(function (g) {
+      var values = sh.getRange(g.start, 1, g.count, NCOL).getValues();
+      var formats = sh.getRange(g.start, COL.ml + 1, g.count, 1).getNumberFormats();
+      values.forEach(function (r, i) {
+        var date = fromSheetDate_(r[COL.date]), type = String(r[COL.type]).trim();
+        if (!date || !type) return;
+        var time = fromSheetTime_(r[COL.time]) || '12:00';
+        var end = fromSheetTime_(r[COL.end]);
+        var kind = classify_(type);
+        // Prior-day sleep and preparation records are small context required by the day view.
+        if (date !== iso && !(date === prevIso && (kind === 'sleep' || kind === 'prep'))) return;
+        if (!r[COL.uid]) {
+          r[COL.uid] = Utilities.getUuid(); r[COL.updated] = now;
+          sh.getRange(g.start + i, COL.uid + 1, 1, 2).setValues([[r[COL.uid], r[COL.updated]]]);
+        }
+        var mlCell = r[COL.ml], approx = /~/.test(String(formats[i][0]));
+        if (typeof mlCell === 'string' && /^\s*~\s*\d+/.test(mlCell)) {
+          mlCell = Number(mlCell.replace(/[^\d.]/g, '')); approx = true;
+          sh.getRange(g.start + i, COL.ml + 1).setValue(mlCell).setNumberFormat(APPROX_FORMAT);
+        }
+        rows.push({ uid: String(r[COL.uid]), date: date, time: time, type: type, ml: Number(mlCell) || 0,
+          updated: Number(r[COL.updated]) || 0, end: end, approx: approx });
+      });
     });
   });
   return { rows: rows };
@@ -372,7 +397,8 @@ const APPROX_FORMAT = '"~"0';
 function mlFormat_(u) { return isBottle_(u.type) && u.approx ? APPROX_FORMAT : '0'; }
 
 function applyChanges_(upserts, deletes) {
-  var state = readAll_(), where = state.where, tomb = tombstones_();
+  var requestedUids = upserts.map(function (u) { return u.uid; }).concat(deletes.map(function (d) { return typeof d === 'string' ? d : d.uid; }));
+  var where = findRowsByUid_(requestedUids), tomb = tombstones_();
   var toDelete = [], appends = {}, touched = {};
   function touch(iso) { touched[tabName_(iso)] = true; touched[tabName_(nextDay_(iso))] = true; }
   upserts.forEach(function (u) {
