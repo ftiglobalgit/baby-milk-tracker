@@ -1,6 +1,6 @@
 {
-  "versionCode": 14,
-  "versionName": "4.0.3",
+  "versionCode": 15,
+  "versionName": "4.0.4",
   "apk": "https://github.com/ftiglobalgit/baby-milk-tracker/raw/main/dist/BoSip.apk",
-  "notes": "Cải thiện đồng bộ nhiều thiết bị, xử lý xung đột khi offline và tự đồng bộ nền. Tối ưu tải dữ liệu theo ngày."
+  "notes": "Bản cập nhật BoSip 4.0.4."
 }
