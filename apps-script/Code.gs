@@ -1200,7 +1200,7 @@ function rangeLabel(n){
   return ({7:vi?'7 ngày':'7 days',15:vi?'15 ngày':'15 days',30:vi?'1 tháng':'1 month',90:vi?'3 tháng':'3 months',365:vi?'1 năm':'1 year',730:vi?'2 năm':'2 years'})[n]||String(n);
 }
 function renderProgress(){
-  if(S.range>=365)return renderMonthlyRange(S.range===365?12:24);
+  if(S.range===90||S.range>=365)return renderMonthlyRange(S.range===90?3:S.range===365?12:24);
   var L=t(),days=[],today=todayISO(),request=++chartRequest;
   for(var i=S.range-1;i>=0;i--)days.push(addDays(today,-i));
   $('cMilk').textContent=L.milkPerDay;$('cDiaper').textContent=L.diapersPerDay;
