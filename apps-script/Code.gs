@@ -388,7 +388,14 @@ function findRowsByUid_(uids) {
     keys.forEach(function (uid) {
       idRange.createTextFinder(uid).matchEntireCell(true).findAll().forEach(function (cell) {
         var values = sh.getRange(cell.getRow(), 1, 1, NCOL).getValues()[0];
-        where[uid] = { sheet: sh, row: cell.getRow(), date: fromSheetDate_(values[COL.date]), updated: Number(values[COL.updated]) || 0 };
+        var match = { sheet: sh, row: cell.getRow(), date: fromSheetDate_(values[COL.date]), updated: Number(values[COL.updated]) || 0 };
+        if (!where[uid]) where[uid] = { sheet: sh, row: cell.getRow(), date: match.date, updated: match.updated, matches: [] };
+        where[uid].matches.push(match);
+        // Keep the newest matching row as the canonical row for an upsert.
+        if (match.updated > where[uid].updated) {
+          where[uid].sheet = match.sheet; where[uid].row = match.row;
+          where[uid].date = match.date; where[uid].updated = match.updated;
+        }
       });
     });
   });
@@ -525,11 +532,15 @@ function applyChanges_(upserts, deletes) {
     touch(u.date);
     if (at && at.date) touch(at.date);
     if (at && at.sheet.getName() === target) {
+      // Collapse any duplicate rows sharing this UID while preserving the newest row.
+      (at.matches || []).forEach(function (match) {
+        if (match.row !== at.row) { toDelete.push(match); if (match.date) touch(match.date); }
+      });
       at.sheet.getRange(at.row, 1, 1, NCOL).setValues([row]);
       at.sheet.getRange(at.row, COL.ml + 1).setNumberFormat(mlFormat_(u));
       at.updated = incoming;
     } else {
-      if (at) toDelete.push(at);
+      if (at) (at.matches && at.matches.length ? at.matches : [at]).forEach(function (match) { toDelete.push(match); if (match.date) touch(match.date); });
       var a = appends[target] = appends[target] || { date: u.date, rows: [], formats: [] };
       a.rows.push(row); a.formats.push([mlFormat_(u)]);
     }
@@ -539,10 +550,21 @@ function applyChanges_(upserts, deletes) {
     if (!uid) return;
     var incoming = typeof item === 'string' ? Date.now() : (Number(item.updated) || Date.now());
     var at = where[uid], oldTomb = tomb.map[uid];
-    if (!shouldApplyDelete_(incoming, at ? at.updated : 0, oldTomb ? oldTomb.updated : 0)) return;
+    // A prior tombstone is authoritative: also clean up any duplicate physical rows
+    // left by older versions, without replacing it with an older delete timestamp.
+    if (oldTomb) {
+      (at && at.matches ? at.matches : at ? [at] : []).forEach(function (match) {
+        toDelete.push(match);
+        if (match.date) touch(match.date);
+      });
+      return;
+    }
+    if (!shouldApplyDelete_(incoming, at ? at.updated : 0, 0)) return;
     if (at) {
-      toDelete.push(at);
-      if (at.date) touch(at.date);
+      (at.matches && at.matches.length ? at.matches : [at]).forEach(function (match) {
+        toDelete.push(match);
+        if (match.date) touch(match.date);
+      });
     }
     putTombstone_(tomb, uid, incoming);
   });
