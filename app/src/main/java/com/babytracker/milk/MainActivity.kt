@@ -12,9 +12,9 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.babytracker.milk.data.BackgroundSyncWorker
-import java.util.concurrent.TimeUnit
 import com.babytracker.milk.ui.App
 import com.babytracker.milk.ui.TrackerViewModel
+import java.util.concurrent.TimeUnit
 
 class MainActivity : ComponentActivity() {
     private val vm: TrackerViewModel by viewModels()

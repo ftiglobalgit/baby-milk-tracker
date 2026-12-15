@@ -46,13 +46,7 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        /** v3 -> v4: approximate amounts and milk preparation times. */
-        private val MIGRATION_4_5 = object : Migration(4, 5) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE preps ADD COLUMN touchedAt INTEGER")
-            }
-        }
-
+        /** v3 -> v4: approximate amounts, feeding end time and milk preparation times. */
         private val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE feedings ADD COLUMN approx INTEGER NOT NULL DEFAULT 0")
@@ -63,6 +57,13 @@ abstract class AppDatabase : RoomDatabase() {
                         "dirty INTEGER NOT NULL, deleted INTEGER NOT NULL)"
                 )
                 db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_preps_uid ON preps (uid)")
+            }
+        }
+
+        /** v4 -> v5: when the baby touched a prepared bottle. */
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE preps ADD COLUMN touchedAt INTEGER")
             }
         }
 

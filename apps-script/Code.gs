@@ -429,12 +429,6 @@ function putTombstone_(state, uid, updated) {
   state.map[uid] = { updated: updated, row: old ? old.row : state.sheet.getLastRow() };
 }
 
-function clearTombstone_(state, uid) {
-  var old = state.map[uid];
-  if (old) state.sheet.getRange(old.row, 1, 1, 3).clearContent();
-  delete state.map[uid];
-}
-
 /** Reads only one month tab and returns entries for one local calendar day. */
 function readDate_(iso) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || '')) throw new Error('Invalid sync date');
