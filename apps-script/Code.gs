@@ -1352,7 +1352,7 @@ function wire(r, build){
 
 // ---- events ----
 function showLogin(err){ $('app').classList.add('hidden'); $('login').classList.remove('hidden'); $('lPass').textContent=t().password; $('lErr').textContent=err||''; }
-$('lBtn').onclick=function(){ S.rows=[]; store.removeItem('bmt_rows'); store.removeItem('bmt_rev'); S.key=$('pass').value.trim(); store.setItem('bmt_key',S.key); $('login').classList.add('hidden'); $('app').classList.remove('hidden'); load(); };
+$('lBtn').onclick=function(){ S.rows=[]; clearChartCaches(); store.removeItem('bmt_rows'); store.removeItem('bmt_rev'); store.removeItem('bmt_server_rev'); S.key=$('pass').value.trim(); store.setItem('bmt_key',S.key); $('login').classList.add('hidden'); $('app').classList.remove('hidden'); load(); };
 $('prev').onclick=function(){ S.date=addDays(S.date,-1); render(); load(); };
 $('next').onclick=function(){ if (S.date<todayISO()) { S.date=addDays(S.date,1); render(); load(); } };
 $('tDay').onclick=function(){ S.view='day'; render(); };
@@ -1373,7 +1373,7 @@ $('addPrep').onclick=function(){ prepDialog(null); };
 setInterval(function(){ if (S.view==='day' && !document.hidden) render(); }, 30000);
 $('ranges').onclick=function(e){ var n=e.target.getAttribute('data-range'); if(n){ S.range=+n; render(); } };
 $('langs').onclick=function(e){ var l=e.target.getAttribute('data-lang'); if(l){ S.lang=l; store.setItem('bmt_lang',l); if (lastSync) status(t().synced(lastSync)); render(); } };
-$('logout').onclick=function(){ store.removeItem('bmt_key'); store.removeItem('bmt_rows'); store.removeItem('bmt_rev'); S.key=''; S.rows=[]; showLogin(); };
+$('logout').onclick=function(){ clearChartCaches(); store.removeItem('bmt_key'); store.removeItem('bmt_rows'); store.removeItem('bmt_rev'); store.removeItem('bmt_server_rev'); S.key=''; S.rows=[]; showLogin(); };
 $('modal').onclick=function(e){ if (e.target===$('modal')) closeSheet(); };
 document.addEventListener('visibilitychange', function(){ if (!document.hidden && S.key) load(); });
 
