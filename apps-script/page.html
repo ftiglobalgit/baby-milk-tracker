@@ -350,7 +350,7 @@ function render(){
   $('next').disabled = isToday;
   $('milkLabel').textContent = isToday?L.milkToday:L.milkDay; $('milkTotal').textContent = (st.approx?'~':'')+st.ml+' ml';
   var latestPs=prepStatus(), ps=latestPs, now=Date.now(); if (ps && now-ps.expires>6*3600e3) ps=null;
-  $('prepLabel').textContent=L.prep; $('prepRule').textContent=L.prepRule; $('deletePrep').classList.toggle('hidden', !latestPs); $('deletePrep').title=L.del;
+  $('prepLabel').textContent=L.prep; $('prepRule').textContent=L.prepRule; var hasPrepRecord=S.rows.some(function(r){return kind(r)==='prep';}); $('deletePrep').classList.toggle('hidden', !hasPrepRecord); $('deletePrep').title=L.del;
   $('prepAt').textContent = ps ? fmtTime(ps.prep) : '';
   $('prepRule').textContent = ps ? '' : L.prepRule;
   $('prepBar').classList.toggle('hidden', !ps);
