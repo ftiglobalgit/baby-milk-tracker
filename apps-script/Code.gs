@@ -503,6 +503,9 @@ function shouldApplyUpsert_(incomingUpdated, existingUpdated, hasTombstone) {
 function shouldApplyDelete_(incomingUpdated, existingUpdated, tombstoneUpdated) {
   return Number(incomingUpdated) > Math.max(Number(existingUpdated) || 0, Number(tombstoneUpdated) || 0);
 }
+function deleteTimestamp_(existingUpdated, tombstoneUpdated, now) {
+  return Math.max(Number(now) || Date.now(), (Number(existingUpdated) || 0) + 1, (Number(tombstoneUpdated) || 0) + 1);
+}
 function includeDateRowForSync_(rowDate, type, selectedDate, previousDate) {
   if (rowDate === selectedDate) return true;
   if (rowDate !== previousDate) return false;
@@ -548,8 +551,12 @@ function applyChanges_(upserts, deletes) {
   deletes.forEach(function (item) {
     var uid = typeof item === 'string' ? item : String(item.uid || '');
     if (!uid) return;
-    var incoming = typeof item === 'string' ? Date.now() : (Number(item.updated) || Date.now());
     var at = where[uid], oldTomb = tomb.map[uid];
+    // Web deletes send a UID string. Ensure the generated delete timestamp wins over
+    // the row's Updated value, even when the client/server clocks share the same ms.
+    var incoming = typeof item === 'string'
+      ? deleteTimestamp_(at ? at.updated : 0, oldTomb ? oldTomb.updated : 0, Date.now())
+      : (Number(item.updated) || Date.now());
     // A prior tombstone is authoritative: also clean up any duplicate physical rows
     // left by older versions, without replacing it with an older delete timestamp.
     if (oldTomb) {

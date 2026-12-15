@@ -33,6 +33,12 @@ test("a stale delete cannot remove a newer server update", () => {
   assert.equal(sandbox.shouldApplyDelete_(199, 200, 0), false);
 });
 
+test("web delete timestamp is always newer than the existing row and tombstone", () => {
+  assert.equal(sandbox.deleteTimestamp_(200, 150, 200), 201);
+  assert.equal(sandbox.deleteTimestamp_(200, 250, 200), 251);
+  assert.equal(sandbox.shouldApplyDelete_(sandbox.deleteTimestamp_(200, 0, 200), 200, 0), true);
+});
+
 test("an older or duplicate delete cannot replace a newer tombstone", () => {
   assert.equal(sandbox.shouldApplyDelete_(200, 0, 200), false);
   assert.equal(sandbox.shouldApplyDelete_(199, 0, 200), false);
