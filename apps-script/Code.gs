@@ -388,14 +388,7 @@ function findRowsByUid_(uids) {
     keys.forEach(function (uid) {
       idRange.createTextFinder(uid).matchEntireCell(true).findAll().forEach(function (cell) {
         var values = sh.getRange(cell.getRow(), 1, 1, NCOL).getValues()[0];
-        var match = { sheet: sh, row: cell.getRow(), date: fromSheetDate_(values[COL.date]), updated: Number(values[COL.updated]) || 0 };
-        if (!where[uid]) where[uid] = { sheet: sh, row: cell.getRow(), date: match.date, updated: match.updated, matches: [] };
-        where[uid].matches.push(match);
-        // Keep the newest matching row as the canonical row for an upsert.
-        if (match.updated > where[uid].updated) {
-          where[uid].sheet = match.sheet; where[uid].row = match.row;
-          where[uid].date = match.date; where[uid].updated = match.updated;
-        }
+        where[uid] = { sheet: sh, row: cell.getRow(), date: fromSheetDate_(values[COL.date]), updated: Number(values[COL.updated]) || 0 };
       });
     });
   });
@@ -535,15 +528,11 @@ function applyChanges_(upserts, deletes) {
     touch(u.date);
     if (at && at.date) touch(at.date);
     if (at && at.sheet.getName() === target) {
-      // Collapse any duplicate rows sharing this UID while preserving the newest row.
-      (at.matches || []).forEach(function (match) {
-        if (match.row !== at.row) { toDelete.push(match); if (match.date) touch(match.date); }
-      });
       at.sheet.getRange(at.row, 1, 1, NCOL).setValues([row]);
       at.sheet.getRange(at.row, COL.ml + 1).setNumberFormat(mlFormat_(u));
       at.updated = incoming;
     } else {
-      if (at) (at.matches && at.matches.length ? at.matches : [at]).forEach(function (match) { toDelete.push(match); if (match.date) touch(match.date); });
+      if (at) toDelete.push(at);
       var a = appends[target] = appends[target] || { date: u.date, rows: [], formats: [] };
       a.rows.push(row); a.formats.push([mlFormat_(u)]);
     }
@@ -557,22 +546,8 @@ function applyChanges_(upserts, deletes) {
     var incoming = typeof item === 'string'
       ? deleteTimestamp_(at ? at.updated : 0, oldTomb ? oldTomb.updated : 0, Date.now())
       : (Number(item.updated) || Date.now());
-    // A prior tombstone is authoritative: also clean up any duplicate physical rows
-    // left by older versions, without replacing it with an older delete timestamp.
-    if (oldTomb) {
-      (at && at.matches ? at.matches : at ? [at] : []).forEach(function (match) {
-        toDelete.push(match);
-        if (match.date) touch(match.date);
-      });
-      return;
-    }
     if (!shouldApplyDelete_(incoming, at ? at.updated : 0, 0)) return;
-    if (at) {
-      (at.matches && at.matches.length ? at.matches : [at]).forEach(function (match) {
-        toDelete.push(match);
-        if (match.date) touch(match.date);
-      });
-    }
+    if (at) { toDelete.push(at); if (at.date) touch(at.date); }
     putTombstone_(tomb, uid, incoming);
   });
   Object.keys(touched).forEach(function (name) {
@@ -914,7 +889,7 @@ const PAGE_HTML = String.raw`<!DOCTYPE html>
       <div id="milkSub"></div>
     </div>
     <div class="card tile">
-      <div class="tile-h"><span class="badge" style="background:rgba(38,166,154,.18);color:var(--prep)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16.13 15.13 18 3h-4V2h-4v1H5c-1.1 0-2 .9-2 2v4c0 1.1.9 2 2 2h2.23l.64 4.13C6.74 16.05 6 17.43 6 19v1c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2v-1c0-1.57-.74-2.95-1.87-3.87zM5 9V5h1.31l.62 4H5zm7 10c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm2.29-5H9.72L8.33 5h7.34l-1.38 9z"/></svg></span><span class="t" id="prepLabel"></span><button class="icon2" id="addPrep"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg></button><button class="icon2 hidden" id="deletePrep" aria-label="Delete milk preparation" title="Delete"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg></button></div>
+      <div class="tile-h"><span class="badge" style="background:rgba(38,166,154,.18);color:var(--prep)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16.13 15.13 18 3h-4V2h-4v1H5c-1.1 0-2 .9-2 2v4c0 1.1.9 2 2 2h2.23l.64 4.13C6.74 16.05 6 17.43 6 19v1c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2v-1c0-1.57-.74-2.95-1.87-3.87zM5 9V5h1.31l.62 4H5zm7 10c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm2.29-5H9.72L8.33 5h7.34l-1.38 9z"/></svg></span><span class="t" id="prepLabel"></span><button class="icon2" id="addPrep"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg></button></div>
       <div class="tile-b"><div class="info"><div class="bigt" id="prepAt"></div><div class="sub" id="prepUntil"></div></div>
         <button class="pill" id="prepBtn" style="background:rgba(38,166,154,.18);color:var(--prep)"></button></div>
       <div class="bar" id="prepBar"><i></i></div>
@@ -1172,7 +1147,7 @@ function render(){
   $('next').disabled = isToday;
   $('milkLabel').textContent = isToday?L.milkToday:L.milkDay; $('milkTotal').textContent = (st.approx?'~':'')+st.ml+' ml';
   var latestPs=prepStatus(), ps=latestPs, now=Date.now(); if (ps && now-ps.expires>6*3600e3) ps=null;
-  $('prepLabel').textContent=L.prep; $('prepRule').textContent=L.prepRule; $('deletePrep').classList.toggle('hidden', !latestPs); $('deletePrep').title=L.del;
+  $('prepLabel').textContent=L.prep; $('prepRule').textContent=L.prepRule;
   $('prepAt').textContent = ps ? fmtTime(ps.prep) : '';
   $('prepRule').textContent = ps ? '' : L.prepRule;
   $('prepBar').classList.toggle('hidden', !ps);
@@ -1399,7 +1374,6 @@ $('log').onclick=function(e){ var el=e.target.closest('.entry'); if(!el) return;
   var k=kind(r); if (k==='bottle'||k==='breast') feedDialog(r); else if (k==='sleep') sleepDialog(r); else if (k==='prep') prepDialog(r); else diaperDialog(r); };
 $('prepBtn').onclick=function(){ save([row(todayISO(),nowHM(),TYPE.prep,0,'')],[]); };
 $('addPrep').onclick=function(){ prepDialog(null); };
-$('deletePrep').onclick=function(){ var latest=prepStatus(); if(latest) save([],[latest.row.uid]); };
 setInterval(function(){ if (S.view==='day' && !document.hidden) render(); }, 30000);
 $('ranges').onclick=function(e){ var n=e.target.getAttribute('data-range'); if(n){ S.range=+n; render(); } };
 $('langs').onclick=function(e){ var l=e.target.getAttribute('data-lang'); if(l){ S.lang=l; store.setItem('bmt_lang',l); if (lastSync) status(t().synced(lastSync)); render(); } };

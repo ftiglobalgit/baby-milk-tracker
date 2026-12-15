@@ -44,18 +44,6 @@ test("an older or duplicate delete cannot replace a newer tombstone", () => {
   assert.equal(sandbox.shouldApplyDelete_(199, 0, 200), false);
 });
 
-test("duplicate physical rows sharing a UID are all included in delete cleanup", () => {
-  const source = sandbox.findRowsByUid_.toString();
-  assert.match(source, /where\[uid\]\.matches\.push\(match\)/);
-  const apply = sandbox.applyChanges_.toString();
-  assert.match(apply, /\(at\.matches \|\| \[\]\)\.forEach\(function \(match\)/);
-  assert.match(apply, /at\.matches && at\.matches\.length/);
-  assert.match(apply, /oldTomb[\s\S]*?at\.matches[\s\S]*?toDelete\.push\(match\)/);
-});
-test("a prior tombstone allows cleanup of stale duplicate physical rows without being replaced", () => {
-  const apply = sandbox.applyChanges_.toString();
-  assert.match(apply, /if \(oldTomb\)[\s\S]*?toDelete\.push\(match\)[\s\S]*?return;/);
-});
 test("selected-day rows are included regardless of type", () => {
   for (const type of ["sữa", "ti mẹ", "bỉm tè", "ngủ", "pha sữa"]) {
     assert.equal(sandbox.includeDateRowForSync_("2026-12-13", type, "2026-12-13", "2026-12-12"), true);
