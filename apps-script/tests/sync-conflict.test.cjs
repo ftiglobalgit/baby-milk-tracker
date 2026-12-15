@@ -98,7 +98,7 @@ test("date cache keys include both revision and selected date", () => {
   assert.match(source, /readDate_\(iso\)/);
 });
 test("web page JavaScript parses and includes cache-first Progress rendering", () => {
-  const scripts = [...webPage.matchAll(/<script[^>]*>([\\s\\S]*?)<\\/script>/gi)];
+  const scripts = [...webPage.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)];
   assert.ok(scripts.length > 0, "expected an inline page script");
   scripts.forEach((match) => new vm.Script(match[1], { filename: "page.html" }));
   const daily = webPage.slice(webPage.indexOf("function renderProgress()"), webPage.indexOf("function renderDailyChart"));
@@ -108,7 +108,7 @@ test("web page JavaScript parses and includes cache-first Progress rendering", (
 });
 test("generated PAGE_HTML is synchronized with the web source", () => {
   const code = fs.readFileSync(sourcePath, "utf8");
-  const match = code.match(/const PAGE_HTML = String\.raw\`([\\s\\S]*?)\`;\\n\/\/ PAGE-END/);
+  const match = code.match(/const PAGE_HTML = String\.raw\`([\s\S]*?)\`;\n\/\/ PAGE-END/);
   assert.ok(match, "expected generated PAGE_HTML block");
   assert.equal(match[1], webPage);
 });
