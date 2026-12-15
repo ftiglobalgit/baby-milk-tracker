@@ -19,23 +19,18 @@ interface Strings {
     fun bottles(n: Int): String; fun breastfeeds(n: Int): String
     val diapers: String; val pee: String; val poop: String; val both: String
     fun diaperType(t: DiaperType): String
-    val sleep: String; fun sleepTotal(minutes: Int): String
-    val fellAsleep: String; val wokeUp: String; val addSleep: String
-    fun sleepingSince(time: String): String
-    fun ago(d: String): String
-    val markSleep: String; fun lastSleep(time: String, ago: String): String; val noSleepYet: String
+    val sleep: String; val noSleepYet: String
     val log: String; val nothingLogged: String; val addFeeding: String
     fun mlMilk(ml: Int, approx: Boolean = false): String
     val approxLabel: String; val overPeriod: String; val until: String
     val prep: String; val preparedNow: String; val addPrep: String; val logPrep: String; val editPrep: String
     val prepEntry: String
-    fun prepAt(t: String): String; fun touchedAt(t: String): String; val touchedBox: String
+    fun touchedAt(t: String): String; val touchedBox: String
     val awake: String; val sleepBtn: String; val wakeBtn: String; fun asleepAgo(d: String): String; fun awakeAgo(d: String): String
     val feedTime: String; val fellAsleepEntry: String; fun wokeUpEntry(slept: String): String; val wokeAt: String
     fun goodUntil(t: String, left: String): String; fun expiredAt(t: String): String; val noPrep: String; val prepRule: String
     fun breastfeed(side: BreastSide?): String
     fun diaperEntry(t: DiaperType): String
-    fun sleepEntry(start: String, end: String?, duration: String?): String
     val syncing: String; fun notSynced(err: String): String; fun syncedAt(t: String): String
     val notSyncedYet: String; val syncButton: String
     // dialogs
@@ -47,9 +42,8 @@ interface Strings {
     val progress: String; fun days(n: Int): String; val oneMonth: String; val threeMonths: String; val oneYear: String; val twoYears: String; val milkPerDay: String; val noFeedings: String
     fun milkSummary(avg: Int, days: Int, best: Int?, bestDate: String?): String
     val diapersPerDay: String; fun diaperSummary(pee: Int, poop: Int, period: String): String
-    val sleepPerDay: String; fun sleepSummary(avgMinutes: Int, days: Int): String
     val avg: String
-    val monthly: String; val milkByMonth: String; val diapersByMonth: String; val sleepByMonth: String
+    val milkByMonth: String; val diapersByMonth: String
     fun monthNote(month: String, value: String, days: Int): String; val noMonthData: String
     // settings
     val settings: String; val language: String
@@ -80,11 +74,6 @@ object En : Strings {
     override val diapers = "Diapers"; override val pee = "Pee"; override val poop = "Poop"; override val both = "Both"
     override fun diaperType(t: DiaperType) = when (t) { DiaperType.PEE -> "Pee"; DiaperType.POOP -> "Poop"; DiaperType.BOTH -> "Pee + poop" }
     override val sleep = "Sleep"
-    override fun sleepTotal(minutes: Int) = "${durationText(minutes)} asleep"
-    override val fellAsleep = "Fell asleep now"; override val wokeUp = "Woke up now"; override val addSleep = "+ Add sleep"
-    override fun sleepingSince(time: String) = "Sleeping since $time"
-    override fun ago(d: String) = "$d ago"
-    override val markSleep = "Asleep now"; override fun lastSleep(time: String, ago: String) = "Last sleep: $time ($ago ago)"
     override val noSleepYet = "No sleep logged yet."
     override val log = "Log"; override val nothingLogged = "Nothing logged yet. Tap \"Add feeding\" to log milk."
     override val addFeeding = "Add feeding"
@@ -92,7 +81,6 @@ object En : Strings {
     override val approxLabel = "About (not exact)"; override val overPeriod = "Over a period"; override val until = "Until"
     override val prep = "Milk prepared"; override val preparedNow = "Just made"; override val addPrep = "+ Add time"
     override val logPrep = "Log milk prep"; override val editPrep = "Edit milk prep"; override val prepEntry = "Milk prepared"
-    override fun prepAt(t: String) = "Prepared at $t"
     override fun touchedAt(t: String) = "Baby started drinking ($t)"
     override val touchedBox = "Baby started drinking"
     override val awake = "Awake"; override val sleepBtn = "Sleep"; override val wakeBtn = "Awake"
@@ -107,8 +95,6 @@ object En : Strings {
         BreastSide.LEFT -> " (left)"; BreastSide.RIGHT -> " (right)"; BreastSide.BOTH -> " (left + right)"; null -> ""
     }
     override fun diaperEntry(t: DiaperType) = "Diaper: ${diaperType(t)}"
-    override fun sleepEntry(start: String, end: String?, duration: String?) =
-        if (end == null) "Sleeping since $start" else if (end == start) "Fell asleep at $start" else "Sleep $start–$end ($duration)"
     override val syncing = "Syncing with Google Sheet..."
     override fun notSynced(err: String) = "Not synced: $err"
     override fun syncedAt(t: String) = "Synced at $t"
@@ -128,12 +114,9 @@ object En : Strings {
             (if (best != null) ", highest $best ml on $bestDate" else "")
     override val diapersPerDay = "Diapers per day"
     override fun diaperSummary(pee: Int, poop: Int, period: String) = "$pee pee, $poop poop in $period"
-    override val sleepPerDay = "Sleep per day (hours)"
-    override fun sleepSummary(avgMinutes: Int, days: Int) =
-        if (days == 0) "No sleep logged in this period yet." else "Average ${durationText(avgMinutes)} a day over $days logged day" + if (days == 1) "" else "s"
     override val avg = "avg"
-    override val monthly = "Monthly"; override val milkByMonth = "Average milk per day, by month (ml)"
-    override val diapersByMonth = "Average diapers per day, by month"; override val sleepByMonth = "Average sleep per day, by month"
+    override val milkByMonth = "Average milk per day, by month (ml)"
+    override val diapersByMonth = "Average diapers per day, by month"
     override fun monthNote(month: String, value: String, days: Int) = "$month: $value a day ($days logged day" + (if (days == 1) ")" else "s)")
     override val noMonthData = "Nothing logged in this period yet."
     override val settings = "Settings"; override val language = "Language"
@@ -179,11 +162,6 @@ object Vi : Strings {
     override val diapers = "Bỉm"; override val pee = "Tè"; override val poop = "Ị"; override val both = "Cả hai"
     override fun diaperType(t: DiaperType) = when (t) { DiaperType.PEE -> "Tè"; DiaperType.POOP -> "Ị"; DiaperType.BOTH -> "Tè + ị" }
     override val sleep = "Ngủ"
-    override fun sleepTotal(minutes: Int) = "Ngủ ${durationText(minutes)}"
-    override val fellAsleep = "Bắt đầu ngủ"; override val wokeUp = "Đã dậy"; override val addSleep = "+ Thêm giấc ngủ"
-    override fun sleepingSince(time: String) = "Đang ngủ từ $time"
-    override fun ago(d: String) = "cách đây $d"
-    override val markSleep = "Ngủ lúc này"; override fun lastSleep(time: String, ago: String) = "Lần ngủ cuối: $time (cách đây $ago)"
     override val noSleepYet = "Chưa ghi giấc ngủ nào."
     override val log = "Nhật ký"; override val nothingLogged = "Chưa có gì. Bấm \"Thêm cữ ăn\" để ghi sữa."
     override val addFeeding = "Thêm cữ ăn"
@@ -191,7 +169,6 @@ object Vi : Strings {
     override val approxLabel = "Khoảng (không chính xác)"; override val overPeriod = "Trong một khoảng thời gian"; override val until = "Đến"
     override val prep = "Pha sữa"; override val preparedNow = "Vừa pha"; override val addPrep = "+ Thêm giờ pha"
     override val logPrep = "Ghi giờ pha sữa"; override val editPrep = "Sửa giờ pha sữa"; override val prepEntry = "Pha sữa"
-    override fun prepAt(t: String) = "Pha lúc $t"
     override fun touchedAt(t: String) = "Bé đã uống dở ($t)"
     override val touchedBox = "Bé đã uống dở"
     override val awake = "Dậy"; override val sleepBtn = "Ngủ"; override val wakeBtn = "Dậy"
@@ -206,8 +183,6 @@ object Vi : Strings {
         BreastSide.LEFT -> " (trái)"; BreastSide.RIGHT -> " (phải)"; BreastSide.BOTH -> " (trái + phải)"; null -> ""
     }
     override fun diaperEntry(t: DiaperType) = "Bỉm: ${diaperType(t)}"
-    override fun sleepEntry(start: String, end: String?, duration: String?) =
-        if (end == null) "Đang ngủ từ $start" else if (end == start) "Ngủ lúc $start" else "Ngủ $start–$end ($duration)"
     override val syncing = "Đang đồng bộ với Google Sheet..."
     override fun notSynced(err: String) = "Chưa đồng bộ: $err"
     override fun syncedAt(t: String) = "Đã đồng bộ lúc $t"
@@ -226,12 +201,9 @@ object Vi : Strings {
         "Trung bình $avg ml/ngày trong $days ngày có ghi" + (if (best != null) ", nhiều nhất $best ml ngày $bestDate" else "")
     override val diapersPerDay = "Bỉm mỗi ngày"
     override fun diaperSummary(pee: Int, poop: Int, period: String) = "$pee lần tè, $poop lần ị trong $period"
-    override val sleepPerDay = "Giờ ngủ mỗi ngày"
-    override fun sleepSummary(avgMinutes: Int, days: Int) =
-        if (days == 0) "Chưa ghi giấc ngủ nào trong khoảng này." else "Trung bình ${durationText(avgMinutes)} mỗi ngày trong $days ngày có ghi"
     override val avg = "TB"
-    override val monthly = "Theo tháng"; override val milkByMonth = "Sữa trung bình mỗi ngày theo tháng (ml)"
-    override val diapersByMonth = "Bỉm trung bình mỗi ngày theo tháng"; override val sleepByMonth = "Giờ ngủ trung bình mỗi ngày theo tháng"
+    override val milkByMonth = "Sữa trung bình mỗi ngày theo tháng (ml)"
+    override val diapersByMonth = "Bỉm trung bình mỗi ngày theo tháng"
     override fun monthNote(month: String, value: String, days: Int) = "Tháng $month: $value mỗi ngày ($days ngày có ghi)"
     override val noMonthData = "Chưa có dữ liệu trong khoảng này."
     override val settings = "Cài đặt"; override val language = "Ngôn ngữ"

@@ -193,7 +193,7 @@ class SheetSync(private val db: AppDatabase, private val settings: SyncSettings)
                           includeMonthly: Boolean): ChartData = withContext(Dispatchers.IO) {
         if (!settings.configured) throw SyncException("Google Sheet is not set up")
         val cacheKey = chartCacheKey(from, to, includeMonthly)
-        val cached = settings.chartCache(cacheKey)?.let { runCatching { parseChartData(it, zone) }.getOrNull() }
+        val cached = cachedChartData(from, to, zone, includeMonthly)
         try {
             val body = JSONObject().put("key", settings.key).put("action", "chart")
                 .put("startDate", from.toString()).put("endDate", to.toString())
@@ -228,7 +228,7 @@ class SheetSync(private val db: AppDatabase, private val settings: SyncSettings)
     suspend fun sync(date: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): Int = withContext(Dispatchers.IO) {
         if (!settings.configured) throw SyncException("Google Sheet is not set up")
         val fDao = db.feedingDao(); val dDao = db.diaperDao(); val sDao = db.sleepDao(); val pDao = db.prepDao()
-        fun dateOf(ts: Long) = Instant.ofEpochMilli(ts).atZone(zone).toLocalDate()
+        fun dateOf(ts: Long) = ts.toLocalDate(zone)
         fun inDate(ts: Long) = dateOf(ts) == date
         fun inDayContext(ts: Long) = dateOf(ts) == date || dateOf(ts) == date.minusDays(1)
         val dirtyF = fDao.dirty().filter { inDate(it.timestamp) }
@@ -236,10 +236,14 @@ class SheetSync(private val db: AppDatabase, private val settings: SyncSettings)
         val dirtyS = sDao.dirty().filter { inDayContext(it.start) }
         val dirtyP = pDao.dirty().filter { inDayContext(it.timestamp) }
         val upserts = JSONArray(); val deletes = JSONArray()
-        dirtyF.forEach { if (it.deleted) deletes.put(JSONObject().put("uid", it.uid).put("updated", it.updatedAt)) else upserts.put(SheetMapper.row(it, zone).toJson()) }
-        dirtyD.forEach { if (it.deleted) deletes.put(JSONObject().put("uid", it.uid).put("updated", it.updatedAt)) else upserts.put(SheetMapper.row(it, zone).toJson()) }
-        dirtyS.forEach { if (it.deleted) deletes.put(JSONObject().put("uid", it.uid).put("updated", it.updatedAt)) else upserts.put(SheetMapper.row(it, zone).toJson()) }
-        dirtyP.forEach { if (it.deleted) deletes.put(JSONObject().put("uid", it.uid).put("updated", it.updatedAt)) else upserts.put(SheetMapper.row(it, zone).toJson()) }
+        /** A deleted entry is sent as a delete (uid + time), anything else as a full row. */
+        fun send(uid: String, updatedAt: Long, deleted: Boolean, row: () -> SheetRow) {
+            if (deleted) deletes.put(JSONObject().put("uid", uid).put("updated", updatedAt)) else upserts.put(row().toJson())
+        }
+        dirtyF.forEach { send(it.uid, it.updatedAt, it.deleted) { SheetMapper.row(it, zone) } }
+        dirtyD.forEach { send(it.uid, it.updatedAt, it.deleted) { SheetMapper.row(it, zone) } }
+        dirtyS.forEach { send(it.uid, it.updatedAt, it.deleted) { SheetMapper.row(it, zone) } }
+        dirtyP.forEach { send(it.uid, it.updatedAt, it.deleted) { SheetMapper.row(it, zone) } }
         val body = JSONObject().put("key", settings.key).put("upserts", upserts).put("deletes", deletes)
             .put("rev", settings.revFor(date)).put("date", date.toString())
         val response = post(settings.url, body.toString())

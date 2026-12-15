@@ -18,9 +18,6 @@ interface FeedingDao {
     @Query("SELECT * FROM feedings WHERE dirty = 1")
     suspend fun dirty(): List<Feeding>
 
-    @Query("SELECT * FROM feedings WHERE uid = :uid")
-    suspend fun byUid(uid: String): Feeding?
-
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(feeding: Feeding)
 
@@ -44,9 +41,6 @@ interface DiaperDao {
 
     @Query("SELECT * FROM diapers WHERE dirty = 1")
     suspend fun dirty(): List<Diaper>
-
-    @Query("SELECT * FROM diapers WHERE uid = :uid")
-    suspend fun byUid(uid: String): Diaper?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(diaper: Diaper)

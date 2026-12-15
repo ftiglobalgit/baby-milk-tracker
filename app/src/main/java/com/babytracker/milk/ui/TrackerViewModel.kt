@@ -4,32 +4,33 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.babytracker.milk.data.AppDatabase
+import com.babytracker.milk.data.ChartData
 import com.babytracker.milk.data.DayStat
 import com.babytracker.milk.data.Diaper
 import com.babytracker.milk.data.DiaperType
 import com.babytracker.milk.data.Feeding
 import com.babytracker.milk.data.KeepParser
-import com.babytracker.milk.data.Sleep
 import com.babytracker.milk.data.MilkPrep
 import com.babytracker.milk.data.MilkRules
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
-import com.babytracker.milk.data.sleepMinutesOn
 import com.babytracker.milk.data.SheetSync
+import com.babytracker.milk.data.Sleep
 import com.babytracker.milk.data.SyncSettings
 import com.babytracker.milk.data.dailyStats
+import com.babytracker.milk.data.sleepMinutesOn
 import com.babytracker.milk.data.startOfDay
+import com.babytracker.milk.data.toLocalDate
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -112,16 +113,21 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DayState(LocalDate.now()))
 
+    /**
+     * First day of a Progress range ending [today]. 7 and 14 = rolling days; 30 = current calendar month;
+     * 90 = current and previous two months; YEAR = current calendar year; TWO_YEARS = current and previous year.
+     */
+    private fun rangeStart(days: Int, today: LocalDate): LocalDate = when (days) {
+        TWO_YEARS -> today.withDayOfYear(1).minusYears(1)
+        YEAR -> today.withDayOfYear(1)
+        90 -> today.withDayOfMonth(1).minusMonths(2)
+        30 -> today.withDayOfMonth(1)
+        else -> today.minusDays(if (days == 7) 6L else 14L)
+    }
+
     val history: StateFlow<List<DayStat>> = chartDays.flatMapLatest { days ->
         val toDate = LocalDate.now()
-        // 30 = current calendar month; 90 = current and previous two months; YEAR = current calendar year; TWO_YEARS = current and previous year.
-        val fromDate = when (days) {
-            TWO_YEARS -> toDate.withDayOfMonth(1).withMonth(1).minusYears(1)
-            YEAR -> toDate.withDayOfMonth(1).withMonth(1)
-            90 -> toDate.withDayOfMonth(1).minusMonths(2)
-            30 -> toDate.withDayOfMonth(1)
-            else -> toDate.minusDays(if (days == 7) 6L else 14L)
-        }
+        val fromDate = rangeStart(days, toDate)
         val from = startOfDay(fromDate, zone)
         val to = startOfDay(toDate.plusDays(1), zone)
         combine(feedingDao.between(from, to), diaperDao.between(from, to), sleepDao.overlapping(from, to)) { f, d, s ->
@@ -135,14 +141,8 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
         if (!settings.configured) return
         val today = LocalDate.now()
         val monthlyMode = days == 90 || days == YEAR || days == TWO_YEARS
-        val from = when (days) {
-            TWO_YEARS -> today.withDayOfMonth(1).withMonth(1).minusYears(1)
-            YEAR -> today.withDayOfMonth(1).withMonth(1)
-            90 -> today.withDayOfMonth(1).minusMonths(2)
-            30 -> today.withDayOfMonth(1)
-            else -> today.minusDays(if (days == 7) 6L else 14L)
-        }
-        fun selected(data: com.babytracker.milk.data.ChartData) =
+        val from = rangeStart(days, today)
+        fun selected(data: ChartData) =
             if (monthlyMode) data.monthly.filter { !it.date.isBefore(from) && !it.date.isAfter(today) } else data.daily
         sheetSync.cachedChartData(from, today, zone, monthlyMode)?.let { chartHistory.value = selected(it) }
         viewModelScope.launch {
@@ -151,7 +151,6 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-
     fun previousDay() { selectedDate.value = selectedDate.value.minusDays(1) }
     fun nextDay() {
         if (selectedDate.value < LocalDate.now()) selectedDate.value = selectedDate.value.plusDays(1)
@@ -159,7 +158,7 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
     fun goToToday() { selectedDate.value = LocalDate.now() }
 
     private fun Long.toMinute() = this - this % 60_000
-    private fun dateOf(timestamp: Long): LocalDate = java.time.Instant.ofEpochMilli(timestamp).atZone(zone).toLocalDate()
+    private fun dateOf(timestamp: Long): LocalDate = timestamp.toLocalDate(zone)
 
     fun saveFeeding(feeding: Feeding) = viewModelScope.launch {
         feedingDao.upsert(feeding.copy(timestamp = feeding.timestamp.toMinute(),
@@ -206,8 +205,6 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
         savePrep(prep.copy(touchedAt = if (touched) System.currentTimeMillis() else null))
 
     fun fellAsleepNow() = saveSleep(Sleep(start = System.currentTimeMillis()))
-    /** One-tap mark of when the baby fell asleep: start == end, so it adds no hours. */
-    fun markSleepNow() { val now = System.currentTimeMillis(); saveSleep(Sleep(start = now, end = now)) }
     fun wokeUpNow() { lastSleep.value?.takeIf { it.end == null }?.let { saveSleep(it.copy(end = System.currentTimeMillis())) } }
 
     // ---- Google Sheet sync ----
@@ -240,7 +237,7 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
             pendingSyncDates.remove(date)
             sync.value = sync.value.copy(running = true, error = null)
             lastError = try { sheetSync.sync(date, zone); lastError }
-                catch (e: kotlinx.coroutines.CancellationException) { sync.value = sync.value.copy(running = false); throw e }
+                catch (e: CancellationException) { sync.value = sync.value.copy(running = false); throw e }
                 catch (e: Exception) { e.message ?: e.toString() }
             sync.value = SyncState(settings.configured, running = false, lastSync = settings.lastSync, error = lastError)
         }

@@ -66,6 +66,13 @@ object KeepParser {
 
         fun ts(date: LocalDate, time: LocalTime) = date.atTime(time).atZone(zone).toInstant().toEpochMilli()
 
+        /** End of a range like "6h30-7h30"; an end before the start is the next morning. Null if absent or invalid. */
+        fun rangeEnd(date: LocalDate, start: LocalTime, endH: Int?, endMin: Int): Long? {
+            if (endH == null || endH > 23 || endMin > 59) return null
+            val t = LocalTime.of(endH, endMin)
+            return ts(if (t < start) date.plusDays(1) else date, t)
+        }
+
         for (raw in text.lines()) {
             val line = Normalizer.normalize(raw, Normalizer.Form.NFC).trim().trimEnd('.', '…').trim()
             if (line.isEmpty()) continue
@@ -110,7 +117,8 @@ object KeepParser {
                 val endH = tm.groupValues[3].toIntOrNull()
                 val endMin = tm.groupValues[4].ifEmpty { "0" }.toInt()
                 val simple = simplify(rest)
-                val at = ts(currentDay, LocalTime.of(h, min))
+                val startTime = LocalTime.of(h, min)
+                val at = ts(currentDay, startTime)
 
                 if (prepRe.containsMatchIn(simple)) {
                     // "22h28 pha sữa" = time the bottle was prepared
@@ -119,11 +127,7 @@ object KeepParser {
                 }
                 if (sleepRe.containsMatchIn(simple)) {
                     // "13h-15h30 ngủ" = sleep from 13:00 to 15:30 (end before start = next morning)
-                    val end = if (endH != null && endH <= 23 && endMin <= 59) {
-                        val t = LocalTime.of(endH, endMin)
-                        ts(if (t < LocalTime.of(h, min)) currentDay.plusDays(1) else currentDay, t)
-                    } else null
-                    sleeps += Sleep(start = at, end = end)
+                    sleeps += Sleep(start = at, end = rangeEnd(currentDay, startTime, endH, endMin))
                     continue
                 }
                 val am = amountStartRe.find(rest.trim()) ?: mlAnywhereRe.find(rest)
@@ -136,10 +140,7 @@ object KeepParser {
                 var used = false
                 if (amount != null && amount > 0) {
                     // "15-16h 130ml" = 130 ml drunk between 15:00 and 16:00
-                    val feedEnd = if (endH != null && endH <= 23 && endMin <= 59) {
-                        val t = LocalTime.of(endH, endMin)
-                        ts(if (t < LocalTime.of(h, min)) currentDay.plusDays(1) else currentDay, t)
-                    } else null
+                    val feedEnd = rangeEnd(currentDay, startTime, endH, endMin)
                     feedings += Feeding(timestamp = at, amountMl = amount, approx = approx, endTime = feedEnd); used = true
                 }
                 if (breast) {
