@@ -147,7 +147,7 @@ function chartCacheKey_(revision, monthlyMode, startDate, endDate) {
 }
 function api_chart(key, startDate, endDate, includeMonthly) {
   if (key !== SECRET) return { ok: false, error: 'wrong key' };
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(startDate || '') || !/^\\d{4}-\\d{2}-\\d{2}$/.test(endDate || '') || startDate > endDate) return { ok: false, error: 'Invalid chart range' };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate || '') || !/^\d{4}-\d{2}-\d{2}$/.test(endDate || '') || startDate > endDate) return { ok: false, error: 'Invalid chart range' };
   var monthlyMode = includeMonthly !== false, cache = CacheService.getScriptCache();
   var cacheKey = chartCacheKey_(rev_(), monthlyMode, startDate, endDate), cached = cache.get(cacheKey);
   if (cached) { try { return JSON.parse(cached); } catch (ignore) {} }
