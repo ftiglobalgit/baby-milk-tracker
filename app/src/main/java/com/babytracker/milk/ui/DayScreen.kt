@@ -7,7 +7,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.filled.Grain
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
@@ -169,15 +168,8 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
                 LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
                 val ps = prepStatus?.takeIf { now - it.expiresAt < 6 * 60 * 60_000L }
                 TileCard(Icons.Filled.Blender, PrepColor, t.prep, trailing = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { editPrep = MilkPrep(timestamp = defaultTimestamp()) }) {
-                            Icon(Icons.Outlined.Schedule, t.addPrep, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        if (prepStatus != null) {
-                            IconButton(onClick = { vm.deletePrep(prepStatus!!.prep) }) {
-                                Icon(Icons.Outlined.DeleteOutline, t.delete, tint = MaterialTheme.colorScheme.error)
-                            }
-                        }
+                    IconButton(onClick = { editPrep = MilkPrep(timestamp = defaultTimestamp()) }) {
+                        Icon(Icons.Outlined.Schedule, t.addPrep, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
