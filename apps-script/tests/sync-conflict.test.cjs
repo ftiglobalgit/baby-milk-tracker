@@ -42,7 +42,7 @@ test("duplicate physical rows sharing a UID are all included in delete cleanup",
   const source = sandbox.findRowsByUid_.toString();
   assert.match(source, /where\[uid\]\.matches\.push\(match\)/);
   const apply = sandbox.applyChanges_.toString();
-  assert.match(apply, /at\.matches\.forEach\(function \(match\)/);
+  assert.match(apply, /\(at\.matches \|\| \[\]\)\.forEach\(function \(match\)/);\n  assert.match(apply, /at\.matches && at\.matches\.length/);
   assert.match(apply, /oldTomb[\s\S]*?at\.matches[\s\S]*?toDelete\.push\(match\)/);
 });
 test("a prior tombstone allows cleanup of stale duplicate physical rows without being replaced", () => {
