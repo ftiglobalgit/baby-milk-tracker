@@ -32,6 +32,8 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
@@ -80,6 +82,10 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { chartDays.collect { loadChartHistory(it) } }
     }
     val sync = MutableStateFlow(SyncState(settings.configured, lastSync = settings.lastSync))
+
+    /** False while the splash screen shows: until the first sync and chart load finish, at most 3 seconds. */
+    val ready = MutableStateFlow(false)
+    private val firstSyncDone = MutableStateFlow(false)
     /** Text shared from Google Keep into the app, waiting on the import screen. */
     val sharedText = MutableStateFlow<String?>(null)
 
@@ -242,6 +248,7 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
             sync.value = SyncState(settings.configured, running = false, lastSync = settings.lastSync, error = lastError)
         }
         if (lastError == null) loadChartHistory(chartDays.value)
+        firstSyncDone.value = true
     }
 
     fun saveSyncSettings(url: String, key: String) {
@@ -282,5 +289,19 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
         val changedDates = (newF.map { dateOf(it.timestamp) } + newD.map { dateOf(it.timestamp) } +
             newS.map { dateOf(it.start) } + newP.map { dateOf(it.timestamp) }).distinct()
         changedDates.forEach { syncSoon(it) }
+    }
+
+    // Kept last: launch runs at once on the main thread, so all fields above must be initialised.
+    init {
+        viewModelScope.launch {
+            withTimeoutOrNull(3_000) {
+                if (settings.configured) {
+                    syncNow(LocalDate.now())
+                    firstSyncDone.first { it }
+                    if (sync.value.error == null) chartHistory.first { it != null }
+                }
+            }
+            ready.value = true
+        }
     }
 }

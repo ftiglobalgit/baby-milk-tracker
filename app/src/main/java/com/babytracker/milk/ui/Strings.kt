@@ -14,6 +14,7 @@ enum class Lang(val label: String, val locale: Locale) {
 interface Strings {
     val locale: Locale
     val tabDay: String; val tabProgress: String; val tabSettings: String
+    val starting: String
     val today: String; val backToToday: String; val previousDay: String; val nextDay: String
     val milkToday: String; val milkThisDay: String
     fun bottles(n: Int): String; fun breastfeeds(n: Int): String
@@ -66,6 +67,7 @@ fun durationText(minutes: Int): String =
 object En : Strings {
     override val locale = Lang.EN.locale
     override val tabDay = "Day"; override val tabProgress = "Progress"; override val tabSettings = "Settings"
+    override val starting = "Starting…"
     override val today = "Today"; override val backToToday = "Back to today"
     override val previousDay = "Previous day"; override val nextDay = "Next day"
     override val milkToday = "Milk today"; override val milkThisDay = "Milk this day"
@@ -154,6 +156,7 @@ object En : Strings {
 object Vi : Strings {
     override val locale = Lang.VI.locale
     override val tabDay = "Ngày"; override val tabProgress = "Biểu đồ"; override val tabSettings = "Cài đặt"
+    override val starting = "Đang khởi động…"
     override val today = "Hôm nay"; override val backToToday = "Về hôm nay"
     override val previousDay = "Ngày trước"; override val nextDay = "Ngày sau"
     override val milkToday = "Sữa hôm nay"; override val milkThisDay = "Sữa ngày này"

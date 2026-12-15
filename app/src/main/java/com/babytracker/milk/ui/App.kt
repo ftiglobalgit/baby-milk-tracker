@@ -4,7 +4,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +25,26 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.babytracker.milk.R
 
 val PeeColor = Color(0xFFE0A800)
 val PoopColor = Color(0xFF8D6E63)
@@ -47,6 +66,9 @@ fun App(vm: TrackerViewModel) {
         val shared by vm.sharedText.collectAsStateWithLifecycle()
         LaunchedEffect(shared) { if (shared != null) tab = 2 }
 
+        val ready by vm.ready.collectAsStateWithLifecycle()
+        // The app is composed under the splash, so the Day screen and charts load while it shows.
+        Box(Modifier.fillMaxSize()) {
         Scaffold(
             bottomBar = {
                 NavigationBar {
@@ -56,7 +78,7 @@ fun App(vm: TrackerViewModel) {
                     )
                     NavigationBarItem(
                         selected = tab == 1, onClick = { tab = 1 },
-                        icon = { Icon(Icons.Filled.ShowChart, null) }, label = { Text(t.tabProgress) },
+                        icon = { Icon(painterResource(R.drawable.ic_horse), null) }, label = { Text(t.tabProgress) },
                     )
                     NavigationBarItem(
                         selected = tab == 2, onClick = { tab = 2 },
@@ -72,5 +94,26 @@ fun App(vm: TrackerViewModel) {
                 else -> SettingsScreen(vm, m)
             }
         }
+        AnimatedVisibility(visible = !ready, exit = fadeOut()) { Splash(t.starting) }
+        }
     } }
+}
+
+/** Opening screen: baby and horse, app name, and a loading bar. */
+@Composable
+private fun Splash(label: String) {
+    Column(
+        // pointerInput keeps taps from reaching the screen underneath.
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).pointerInput(Unit) {},
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Image(painterResource(R.drawable.baby_horse), null, Modifier.width(240.dp))
+        Text("BoSip", style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.ExtraBold,
+            color = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.height(20.dp))
+        LinearProgressIndicator(Modifier.width(160.dp).height(6.dp).clip(CircleShape))
+        Spacer(Modifier.height(12.dp))
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }

@@ -1,6 +1,10 @@
 package com.babytracker.milk.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.zIndex
+import com.babytracker.milk.R
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -131,7 +135,7 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
     ) {
         LazyColumn(
             Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 96.dp),
+            contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 140.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
@@ -150,7 +154,10 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
                 SyncLine(sync, onSync = vm::syncNow)
             }
             item {
-                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
+                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) { Box {
+                    // Happy horse on the right of the total.
+                    Image(painterResource(R.drawable.horse_jump), null,
+                        Modifier.align(Alignment.CenterEnd).padding(end = 10.dp).width(76.dp))
                     Column(Modifier.padding(20.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(if (isToday) t.milkToday else t.milkThisDay, style = MaterialTheme.typography.labelLarge)
                         Text((if (day.anyApprox) "~" else "") + "${day.totalMl} ml", style = MaterialTheme.typography.displayMedium,
@@ -158,7 +165,7 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
                         Text(t.bottles(day.bottles) + if (day.breastfeeds > 0) ", " + t.breastfeeds(day.breastfeeds) else "",
                             style = MaterialTheme.typography.bodyMedium)
                     }
-                }
+                } }
             }
             item {
                 // Prepared bottle: when it was made and until when it can be used.
@@ -315,12 +322,17 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
                 HorizontalDivider()
             }
         }
-        ExtendedFloatingActionButton(
-            onClick = { editFeeding = Feeding(timestamp = defaultTimestamp(), amountMl = 0) },
-            icon = { Icon(Icons.Filled.Add, null) },
-            text = { Text(t.addFeeding) },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-        )
+        // The mascot peeks over the top of the Add feeding button, hooves on its edge.
+        Box(Modifier.align(Alignment.BottomEnd).padding(16.dp), contentAlignment = Alignment.BottomEnd) {
+            ExtendedFloatingActionButton(
+                onClick = { editFeeding = Feeding(timestamp = defaultTimestamp(), amountMl = 0) },
+                icon = { Icon(Icons.Filled.Add, null) },
+                text = { Text(t.addFeeding) },
+                modifier = Modifier.padding(top = 38.dp),
+            )
+            Image(painterResource(R.drawable.horse_peek), null,
+                Modifier.align(Alignment.TopEnd).padding(end = 8.dp).width(68.dp).zIndex(1f))
+        }
     }
 
     editFeeding?.let { f ->
