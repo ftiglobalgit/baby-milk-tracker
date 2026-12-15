@@ -53,7 +53,7 @@ function doGet(e) {
  * Set AUTO_UPDATE = false to always use the embedded page.
  */
 var AUTO_UPDATE = true;
-var API_VERSION = 5; // cached chart API and normalized monthly periods
+var API_VERSION = 6; // daily summary reads, date cache and revision-aware charts
 var PAGE_URL = 'https://raw.githubusercontent.com/ftiglobalgit/baby-milk-tracker/main/apps-script/page.html';
 
 var pageSrc_ = 'built-in';
@@ -142,35 +142,47 @@ function readChartRawDays_(startDate, endDate) {
   return Object.keys(byDate).sort().map(function (date) { return byDate[date]; });
 }
 
+function chartCacheKey_(revision, monthlyMode, startDate, endDate) {
+  return 'chart_v6_' + revision + '_' + (monthlyMode ? 'm' : 'd') + '_' + startDate + '_' + endDate;
+}
 function api_chart(key, startDate, endDate, includeMonthly) {
   if (key !== SECRET) return { ok: false, error: 'wrong key' };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate || '') || !/^\d{4}-\d{2}-\d{2}$/.test(endDate || '') || startDate > endDate) return { ok: false, error: 'Invalid chart range' };
   var monthlyMode = includeMonthly !== false, cache = CacheService.getScriptCache();
-  var cacheKey = 'chart_v5_' + rev_() + '_' + (monthlyMode ? 'm' : 'd') + '_' + startDate + '_' + endDate;
-  var cached = cache.get(cacheKey);
+  var cacheKey = chartCacheKey_(rev_(), monthlyMode, startDate, endDate), cached = cache.get(cacheKey);
   if (cached) { try { return JSON.parse(cached); } catch (ignore) {} }
   return withLock_(function () {
+    var currentRev = rev_();
+    cacheKey = chartCacheKey_(currentRev, monthlyMode, startDate, endDate);
     cached = cache.get(cacheKey);
     if (cached) { try { return JSON.parse(cached); } catch (ignore) {} }
     var result;
     if (!monthlyMode) {
-      // Short ranges read only the requested dates from raw A:G log rows.
-      result = { ok: true, daily: readChartRawDays_(startDate, endDate) };
+      // Daily chart reads the precomputed I-P daily summaries instead of rescanning raw A-G logs.
+      result = { ok: true, daily: readChartDays_(startDate, endDate), rev: currentRev };
     } else {
-      // Long ranges use the Monthly tab; calculate only the unfinished current month from raw logs.
+      // Closed months use the monthly summary tab; the current month is averaged from I-P daily summaries.
       refreshClosedMonthSummaries_();
       var monthly = readMonthlySummaries_(), current = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM');
-      var currentRows = readChartRawDays_(current + '-01', Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd'));
+      var currentRows = readChartDays_(current + '-01', Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd'));
       if (currentRows.length) {
         var values = currentRows.map(function (r) { return [r.date, r.ml, r.bottles, 0, 0, r.pee, r.poop]; });
         var a = monthlyAverage_(values);
         monthly = monthly.filter(function (m) { return m.month !== current; });
         monthly.push({ month: current, ml: a.milk, mlN: a.milkDays, pee: a.pee, poop: a.poop, dN: a.diaperDays, sleep: 0, sN: 0 });
       }
-      result = { ok: true, monthly: monthly };
+      result = { ok: true, monthly: monthly, rev: currentRev };
     }
-    cache.put(cacheKey, JSON.stringify(result), 120);
+    try { cache.put(cacheKey, JSON.stringify(result), 120); } catch (e) { /* Cache is optional; response remains valid. */ }
     return result;
   });
+}
+function readDateCached_(iso, revision) {
+  var cache = CacheService.getScriptCache(), key = 'day_v1_' + revision + '_' + iso, cached = cache.get(key);
+  if (cached) { try { return JSON.parse(cached); } catch (ignore) {} }
+  var result = readDate_(iso);
+  try { cache.put(key, JSON.stringify(result), 300); } catch (e) { /* Large day payloads bypass cache. */ }
+  return result;
 }
 
 /**
@@ -195,19 +207,20 @@ function onEdit(e) {
   try {
     if (!e || !e.range) return;
     var range = e.range, sh = range.getSheet();
-    if (monthKey_(sh.getName()) === null) return;
-    // Hand edits to data columns are versions too: stamp Updated so stale device writes lose.
-    if (range.getColumn() <= NCOL && range.getLastColumn() >= 1) {
-      var first = Math.max(2, range.getRow()), last = range.getLastRow();
-      if (last >= first) {
-        var n = last - first + 1, data = sh.getRange(first, 1, n, 3).getValues();
-        var stamps = data.map(function (r) { return [r[0] && r[2] ? Date.now() : '']; });
-        sh.getRange(first, COL.updated + 1, n, 1).setValues(stamps);
-      }
+    if (monthKey_(sh.getName()) === null || range.getColumn() > NCOL || range.getLastColumn() < 1) return;
+    // Hand edits to source columns A-G must refresh both daily and monthly derived summaries.
+    var first = Math.max(2, range.getRow()), last = range.getLastRow();
+    if (last >= first) {
+      var n = last - first + 1, data = sh.getRange(first, 1, n, 3).getValues();
+      var stamps = data.map(function (r) { return [r[0] && r[2] ? Date.now() : '']; });
+      sh.getRange(first, COL.updated + 1, n, 1).setValues(stamps);
     }
+    var touched = {}; touched[sh.getName()] = true;
+    var changedTabs = readAll_(touched);
+    rebuildSummaries_(changedTabs.rows, touched);
+    rebuildMonthlySummaries_(touched);
     bumpRev_();
-    var touched = {}; touched[sh.getName()] = true; rebuildMonthlySummaries_(touched);
-  } catch (err) {}
+  } catch (err) { try { Logger.log('onEdit summary refresh failed: ' + err); } catch (ignore) {} }
 }
 
 function sync_(upserts, deletes, rev, scopeDate) {
@@ -220,9 +233,10 @@ function sync_(upserts, deletes, rev, scopeDate) {
       rebuildSummaries_(changedTabs.rows, touched);
       rebuildMonthlySummaries_(touched);
       var nextRev = bumpRev_();
-      return { ok: true, rows: scopeDate ? readDate_(scopeDate).rows : readAll_().rows, rev: nextRev };
+      return { ok: true, rows: scopeDate ? readDateCached_(scopeDate, nextRev).rows : readAll_().rows, rev: nextRev };
     }
-    return { ok: true, rows: scopeDate ? readDate_(scopeDate).rows : readAll_().rows, rev: rev_() };
+    var currentRev = rev_();
+    return { ok: true, rows: scopeDate ? readDateCached_(scopeDate, currentRev).rows : readAll_().rows, rev: currentRev };
   });
 }
 
@@ -911,9 +925,9 @@ const PAGE_HTML = String.raw`<!DOCTYPE html>
 <div id="modal" class="modal hidden"><div class="sheet" id="sheet"></div></div>
 
 <script>
-var WEB_VERSION = '4.0.7';
+var WEB_VERSION = '4.0.8';
 var PAGE_SRC = '__PAGE_SRC__'; // where the server got this page: GitHub or built-in (reason)
-var NEEDS_API = 5; // cached chart API and normalized monthly periods
+var NEEDS_API = 6; // daily summary reads and revision-aware chart cache
 var EXEC_URL = '__EXEC_URL__'; // filled in by the script when the page is served
 // Storage can be blocked in some embedded/private browsers: fall back to memory.
 var store = (function(){ var mem={}; try { localStorage.setItem('bmt_t','1'); localStorage.removeItem('bmt_t'); return localStorage; }
@@ -1066,29 +1080,48 @@ function call(fn, args, done){
 }
 function load(){
   status(t().loading);
-  // Fetch only the selected day from its month tab. The revision is cached per date.
   call('api_load', [S.key, store.getItem('bmt_rows') ? (store.getItem('bmt_rev_'+S.date) || '') : '', S.date], function(res){
-    if (!res.ok) { if (res.error==='wrong key') return showLogin(t().wrong); status(t().failed(res.error), true); return; }
+    if (!res || !res.ok) { if (res && res.error==='wrong key') return showLogin(t().wrong); status(t().failed(res&&res.error||'No response'), true); return; }
+    setServerRevision(res.rev);
     if (!res.unchanged) {
       var prev = S.rows.filter(function(r){ return r.date !== S.date && !(kind(r)==='sleep' && r.end && iso(new Date(endTs(r)))===S.date); });
       S.rows = prev.concat(res.rows);
       cacheRows(res.rev, S.date);
+      clearChartCaches();
     }
     lastSync=nowHM(); status(t().synced(lastSync)); render();
   });
 }
-/** Keeps the last rows on the device so a reload shows them at once. */
 function cacheRows(rev, date){
   try { store.setItem('bmt_rows', JSON.stringify(S.rows)); store.setItem('bmt_rev_'+date, rev || ''); } catch(e) { store.removeItem('bmt_rows'); }
 }
+function setServerRevision(rev){
+  if (rev) { try { store.setItem('bmt_server_rev', rev); } catch(e) {} }
+}
+function chartCacheKey(range){ return 'bmt_chart_v2_'+range; }
+function loadChartCache(range,today){
+  try {
+    var cached=JSON.parse(store.getItem(chartCacheKey(range))||'null');
+    return cached&&cached.endDate===today&&cached.result&&cached.result.ok?cached:null;
+  } catch(e) { return null; }
+}
+function saveChartCache(range,today,result){
+  try {
+    store.setItem(chartCacheKey(range),JSON.stringify({endDate:today,revision:result.rev||store.getItem('bmt_server_rev')||'',savedAt:Date.now(),result:result}));
+  } catch(e) {}
+}
+function clearChartCaches(){
+  [7,15,30,90,365,730].forEach(function(n){ try { store.removeItem(chartCacheKey(n)); } catch(e) {} });
+}
 function save(upserts, deletes){
-  // Show the change right away, then replace with what the Sheet returns.
   var del={}; (deletes||[]).forEach(function(u){del[u]=1;});
   upserts.forEach(function(u){del[u.uid]=1;});
   S.rows = S.rows.filter(function(r){return !del[r.uid];}).concat(upserts);
+  clearChartCaches();
   render(); status(t().saving);
   call('api_save', [S.key, upserts, deletes||[], S.date], function(res){
-    if (!res.ok) { status(t().failed(res.error), true); return; }
+    if (!res || !res.ok) { status(t().failed(res&&res.error||'No response'), true); return; }
+    setServerRevision(res.rev);
     var other = S.rows.filter(function(r){ return r.date !== S.date && !(kind(r)==='sleep' && r.end && iso(new Date(endTs(r)))===S.date); });
     S.rows = other.concat(res.rows); cacheRows(res.rev, S.date); lastSync=nowHM(); status(t().synced(lastSync)); render();
   });
@@ -1172,28 +1205,31 @@ function progressLoadError(res){
   $('chMilk').innerHTML='';$('chDiaper').innerHTML='';
 }
 function renderMonthlyRange(monthCount){
-  var L=t(),today=todayISO(),p=today.split('-'),first=iso(new Date(+p[0],+p[1]-monthCount+1,1)),request=++chartRequest;
-  $('sMilk').textContent=L.loading;$('sDiaper').textContent=L.loading;
-  $('chMilk').innerHTML='';$('chDiaper').innerHTML='';
+  var L=t(),today=todayISO(),p=today.split('-'),first=iso(new Date(+p[0],+p[1]-monthCount+1,1)),range=S.range,request=++chartRequest,cached=loadChartCache(range,today);
   $('cMilk').textContent=L.milkByMonth;$('cDiaper').textContent=L.diapersByMonth;
+  if(cached) renderMonthlyChart(monthCount,today,cached.result);
+  else { $('sMilk').textContent=L.loading;$('sDiaper').textContent=L.loading;$('chMilk').innerHTML='';$('chDiaper').innerHTML=''; }
   call('api_chart',[S.key,first,today,true],function(res){
     if(request!==chartRequest)return;
-    if(!res||!res.ok){progressLoadError(res);return;}
-    var monthMap={};
-    (res.monthly||[]).forEach(function(m){if(m.month)monthMap[m.month]=m;});
-    var months=[];
-    for(var i=0;i<monthCount;i++){
-      var d=new Date(+p[0],+p[1]-monthCount+i,1),key=d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2);
-      months.push(monthMap[key]||{month:key,ml:0,mlN:0,pee:0,poop:0,dN:0});
-    }
-    var lab=function(x){var q=x.split('-');return (+q[1])+'/'+q[0].slice(2);};
-    var ten=function(v){return v%10?(v/10).toFixed(1):String(v/10);};
-    var c=months[months.length-1],cn=lab(c.month+'-01'),ds=months.map(function(m){return m.month+'-01';});
-    $('sMilk').textContent=L.monthNote(cn,c.ml+' ml',c.mlN);
-    $('chMilk').innerHTML=chart(ds,[months.map(function(m){return m.ml;})],['var(--p)'],0,function(v){return v;},lab,true);
-    $('sDiaper').textContent=L.monthNote(cn,ten(c.pee)+' '+L.peeW+', '+ten(c.poop)+' '+L.poopW,c.dN);
-    $('chDiaper').innerHTML=chart(ds,[months.map(function(m){return m.pee;}),months.map(function(m){return m.poop;})],['var(--pee)','var(--poop)'],0,ten,lab,true);
+    if(!res||!res.ok){if(!cached)progressLoadError(res);else status(t().progressError(res&&res.error||'No response'),true);return;}
+    setServerRevision(res.rev);saveChartCache(range,today,res);renderMonthlyChart(monthCount,today,res);
   });
+}
+function renderMonthlyChart(monthCount,today,res){
+  var L=t(),p=today.split('-'),monthMap={};
+  (res.monthly||[]).forEach(function(m){if(m.month)monthMap[m.month]=m;});
+  var months=[];
+  for(var i=0;i<monthCount;i++){
+    var d=new Date(+p[0],+p[1]-monthCount+i,1),key=d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2);
+    months.push(monthMap[key]||{month:key,ml:0,mlN:0,pee:0,poop:0,dN:0});
+  }
+  var lab=function(x){var q=x.split('-');return (+q[1])+'/'+q[0].slice(2);};
+  var ten=function(v){return v%10?(v/10).toFixed(1):String(v/10);};
+  var c=months[months.length-1],cn=lab(c.month+'-01'),ds=months.map(function(m){return m.month+'-01';});
+  $('sMilk').textContent=L.monthNote(cn,c.ml+' ml',c.mlN);
+  $('chMilk').innerHTML=chart(ds,[months.map(function(m){return m.ml;})],['var(--p)'],0,function(v){return v;},lab,true);
+  $('sDiaper').textContent=L.monthNote(cn,ten(c.pee)+' '+L.peeW+', '+ten(c.poop)+' '+L.poopW,c.dN);
+  $('chDiaper').innerHTML=chart(ds,[months.map(function(m){return m.pee;}),months.map(function(m){return m.poop;})],['var(--pee)','var(--poop)'],0,ten,lab,true);
 }
 function rangeLabel(n){
   var vi=S.lang==='vi';
@@ -1201,24 +1237,27 @@ function rangeLabel(n){
 }
 function renderProgress(){
   if(S.range===90||S.range>=365)return renderMonthlyRange(S.range===90?3:S.range===365?12:24);
-  var L=t(),days=[],today=todayISO(),request=++chartRequest;
-  for(var i=S.range-1;i>=0;i--)days.push(addDays(today,-i));
+  var L=t(),days=[],today=todayISO(),range=S.range,request=++chartRequest,cached=loadChartCache(range,today);
+  for(var i=range-1;i>=0;i--)days.push(addDays(today,-i));
   $('cMilk').textContent=L.milkPerDay;$('cDiaper').textContent=L.diapersPerDay;
-  $('sMilk').textContent=L.loading;$('sDiaper').textContent=L.loading;
-  $('chMilk').innerHTML='';$('chDiaper').innerHTML='';
+  if(cached) renderDailyChart(range,days,cached.result);
+  else { $('sMilk').textContent=L.loading;$('sDiaper').textContent=L.loading;$('chMilk').innerHTML='';$('chDiaper').innerHTML=''; }
   call('api_chart',[S.key,days[0],days[days.length-1],false],function(res){
     if(request!==chartRequest)return;
-    if(!res||!res.ok){progressLoadError(res);return;}
-    var byDate={};(res.daily||[]).forEach(function(r){byDate[r.date]=r;});
-    var st=days.map(function(d){var r=byDate[d]||{};return {ml:r.ml||0,pee:r.pee||0,poop:r.poop||0};});
-    var fed=st.filter(function(s){return s.ml>0;});
-    var avgMl=fed.length?Math.round(fed.reduce(function(a,s){return a+s.ml;},0)/fed.length):0;
-    $('sMilk').textContent=L.milkSum(avgMl,fed.length);
-    $('chMilk').innerHTML=chart(days,[st.map(function(s){return s.ml;})],['var(--p)'],avgMl,function(v){return v;});
-    var pe=st.reduce(function(a,s){return a+s.pee;},0),po=st.reduce(function(a,s){return a+s.poop;},0);
-    $('sDiaper').textContent=L.diaperSum(pe,po,S.range);
-    $('chDiaper').innerHTML=chart(days,[st.map(function(s){return s.pee;}),st.map(function(s){return s.poop;})],['var(--pee)','var(--poop)'],0,function(v){return v;});
+    if(!res||!res.ok){if(!cached)progressLoadError(res);else status(t().progressError(res&&res.error||'No response'),true);return;}
+    setServerRevision(res.rev);saveChartCache(range,today,res);renderDailyChart(range,days,res);
   });
+}
+function renderDailyChart(range,days,res){
+  var L=t(),byDate={};(res.daily||[]).forEach(function(r){byDate[r.date]=r;});
+  var st=days.map(function(d){var r=byDate[d]||{};return {ml:r.ml||0,pee:r.pee||0,poop:r.poop||0};});
+  var fed=st.filter(function(s){return s.ml>0;});
+  var avgMl=fed.length?Math.round(fed.reduce(function(a,s){return a+s.ml;},0)/fed.length):0;
+  $('sMilk').textContent=L.milkSum(avgMl,fed.length);
+  $('chMilk').innerHTML=chart(days,[st.map(function(s){return s.ml;})],['var(--p)'],avgMl,function(v){return v;});
+  var pe=st.reduce(function(a,s){return a+s.pee;},0),po=st.reduce(function(a,s){return a+s.poop;},0);
+  $('sDiaper').textContent=L.diaperSum(pe,po,range);
+  $('chDiaper').innerHTML=chart(days,[st.map(function(s){return s.pee;}),st.map(function(s){return s.poop;})],['var(--pee)','var(--poop)'],0,function(v){return v;});
 }
 function chart(days, series, colors, avg, fmt, lab, showAll){
   var W=340,H=190,L=34,B=18,Tp=12, cw=W-L, ch=H-B-Tp;
@@ -1313,7 +1352,7 @@ function wire(r, build){
 
 // ---- events ----
 function showLogin(err){ $('app').classList.add('hidden'); $('login').classList.remove('hidden'); $('lPass').textContent=t().password; $('lErr').textContent=err||''; }
-$('lBtn').onclick=function(){ S.rows=[]; store.removeItem('bmt_rows'); store.removeItem('bmt_rev'); S.key=$('pass').value.trim(); store.setItem('bmt_key',S.key); $('login').classList.add('hidden'); $('app').classList.remove('hidden'); load(); };
+$('lBtn').onclick=function(){ S.rows=[]; clearChartCaches(); store.removeItem('bmt_rows'); store.removeItem('bmt_rev'); store.removeItem('bmt_server_rev'); S.key=$('pass').value.trim(); store.setItem('bmt_key',S.key); $('login').classList.add('hidden'); $('app').classList.remove('hidden'); load(); };
 $('prev').onclick=function(){ S.date=addDays(S.date,-1); render(); load(); };
 $('next').onclick=function(){ if (S.date<todayISO()) { S.date=addDays(S.date,1); render(); load(); } };
 $('tDay').onclick=function(){ S.view='day'; render(); };
@@ -1334,7 +1373,7 @@ $('addPrep').onclick=function(){ prepDialog(null); };
 setInterval(function(){ if (S.view==='day' && !document.hidden) render(); }, 30000);
 $('ranges').onclick=function(e){ var n=e.target.getAttribute('data-range'); if(n){ S.range=+n; render(); } };
 $('langs').onclick=function(e){ var l=e.target.getAttribute('data-lang'); if(l){ S.lang=l; store.setItem('bmt_lang',l); if (lastSync) status(t().synced(lastSync)); render(); } };
-$('logout').onclick=function(){ store.removeItem('bmt_key'); store.removeItem('bmt_rows'); store.removeItem('bmt_rev'); S.key=''; S.rows=[]; showLogin(); };
+$('logout').onclick=function(){ clearChartCaches(); store.removeItem('bmt_key'); store.removeItem('bmt_rows'); store.removeItem('bmt_rev'); store.removeItem('bmt_server_rev'); S.key=''; S.rows=[]; showLogin(); };
 $('modal').onclick=function(e){ if (e.target===$('modal')) closeSheet(); };
 document.addEventListener('visibilitychange', function(){ if (!document.hidden && S.key) load(); });
 
@@ -1343,6 +1382,5 @@ if (S.key) { try { S.rows = JSON.parse(store.getItem('bmt_rows') || '[]') || [];
 </script>
 </body>
 </html>
-
 `;
 // PAGE-END

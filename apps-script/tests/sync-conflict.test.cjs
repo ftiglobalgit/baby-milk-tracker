@@ -72,3 +72,43 @@ test("monthly averages use only days with a matching category recorded", () => {
     milk: 500, milkDays: 2, pee: 1, poop: 1, diaperDays: 2, sleep: 90, sleepDays: 2
   });
 });
+
+const webPagePath = path.resolve(__dirname, "..", "page.html");
+const webPage = fs.readFileSync(webPagePath, "utf8");
+test("daily and monthly chart cache keys are revision and range scoped", () => {
+  assert.notEqual(sandbox.chartCacheKey_("r1", false, "2026-12-01", "2026-12-15"), sandbox.chartCacheKey_("r2", false, "2026-12-01", "2026-12-15"));
+  assert.notEqual(sandbox.chartCacheKey_("r1", false, "2026-12-01", "2026-12-15"), sandbox.chartCacheKey_("r1", true, "2026-12-01", "2026-12-15"));
+  assert.notEqual(sandbox.chartCacheKey_("r1", false, "2026-12-01", "2026-12-15"), sandbox.chartCacheKey_("r1", false, "2026-12-08", "2026-12-15"));
+});
+test("chart API reads daily summaries and includes the revision", () => {
+  const source = sandbox.api_chart.toString();
+  assert.match(source, /readChartDays_\(startDate, endDate\)/);
+  assert.match(source, /rev: currentRev/);
+  assert.doesNotMatch(source, /readChartRawDays_/);
+});
+test("manual source-row edits rebuild daily summaries before bumping revision", () => {
+  const source = sandbox.onEdit.toString();
+  assert.match(source, /readAll_\(touched\)/);
+  assert.match(source, /rebuildSummaries_\(changedTabs\.rows, touched\)/);
+  assert.ok(source.indexOf("rebuildSummaries_") < source.indexOf("bumpRev_"));
+});
+test("date cache keys include both revision and selected date", () => {
+  const source = sandbox.readDateCached_.toString();
+  assert.match(source, /'day_v1_' \+ revision \+ '_' \+ iso/);
+  assert.match(source, /readDate_\(iso\)/);
+});
+test("web page JavaScript parses and includes cache-first Progress rendering", () => {
+  const scripts = [...webPage.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)];
+  assert.ok(scripts.length > 0, "expected an inline page script");
+  scripts.forEach((match) => new vm.Script(match[1], { filename: "page.html" }));
+  const daily = webPage.slice(webPage.indexOf("function renderProgress()"), webPage.indexOf("function renderDailyChart"));
+  const monthly = webPage.slice(webPage.indexOf("function renderMonthlyRange"), webPage.indexOf("function renderMonthlyChart"));
+  assert.ok(daily.indexOf("if(cached) renderDailyChart") < daily.indexOf("call('api_chart'"));
+  assert.ok(monthly.indexOf("if(cached) renderMonthlyChart") < monthly.indexOf("call('api_chart'"));
+});
+test("generated PAGE_HTML is synchronized with the web source", () => {
+  const code = fs.readFileSync(sourcePath, "utf8");
+  const match = code.match(/const PAGE_HTML = String\.raw\`([\s\S]*?)\`;\n\/\/ PAGE-END/);
+  assert.ok(match, "expected generated PAGE_HTML block");
+  assert.equal(match[1], webPage);
+});
