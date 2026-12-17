@@ -21,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -99,21 +100,24 @@ fun App(vm: TrackerViewModel) {
     } }
 }
 
-/** Opening screen: baby and horse, app name, and a loading bar. */
+/** Opening screen: baby hugging the horse on a night-purple sky, app name, and a loading bar. */
 @Composable
 private fun Splash(label: String) {
     Column(
         // pointerInput keeps taps from reaching the screen underneath.
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).pointerInput(Unit) {},
+        Modifier.fillMaxSize()
+            .background(Brush.radialGradient(listOf(Color(0xFF5E4399), Color(0xFF2B1B5E))))
+            .pointerInput(Unit) {},
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Image(painterResource(R.drawable.baby_horse), null, Modifier.width(240.dp))
+        Image(painterResource(R.drawable.baby_horse_splash), null, Modifier.width(280.dp))
         Text("BoSip", style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.ExtraBold,
-            color = MaterialTheme.colorScheme.primary)
+            color = Color.White, modifier = Modifier.padding(top = 8.dp))
         Spacer(Modifier.height(20.dp))
-        LinearProgressIndicator(Modifier.width(160.dp).height(6.dp).clip(CircleShape))
+        LinearProgressIndicator(Modifier.width(160.dp).height(6.dp).clip(CircleShape),
+            color = Color(0xFFB9A6F0), trackColor = Color.White.copy(alpha = 0.18f))
         Spacer(Modifier.height(12.dp))
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.8f))
     }
 }
