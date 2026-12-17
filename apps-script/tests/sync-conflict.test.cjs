@@ -150,3 +150,19 @@ test("the month chart is drawn once, not re-inserted on every save", () => {
   assert.doesNotMatch(source, /removeChart/);
   assert.match(source, /!sh\.getCharts\(\)\.length/);
 });
+test("UID search pattern matches only the exact UIDs", () => {
+  const re = new RegExp(sandbox.uidPattern_(["a1-b2", "w17.5"]));
+  assert.ok(re.test("a1-b2"));
+  assert.ok(re.test("w17.5"));
+  assert.ok(!re.test("w1745"));
+  assert.ok(!re.test("xa1-b2"));
+});
+test("a resent change that the Sheet already has does not rebuild or bump the revision", () => {
+  const source = sandbox.sync_.toString();
+  assert.match(source, /!Object\.keys\(touched\)\.length/);
+});
+test("web saves are not resent on a timeout and run one at a time", () => {
+  const call = webPage.slice(webPage.indexOf("function call("), webPage.indexOf("function load("));
+  assert.match(call, /if\(isSave\) finish\(/);
+  assert.match(webPage, /function flushSave\(\)\{\n  if \(saving\) return;/);
+});

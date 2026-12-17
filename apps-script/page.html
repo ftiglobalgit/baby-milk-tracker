@@ -155,7 +155,7 @@
 <div id="modal" class="modal hidden"><div class="sheet" id="sheet"></div></div>
 
 <script>
-var WEB_VERSION = '4.0.9';
+var WEB_VERSION = '4.0.10';
 var PAGE_SRC = '__PAGE_SRC__'; // where the server got this page: GitHub or built-in (reason)
 var NEEDS_API = 6; // daily summary reads and revision-aware chart cache
 var EXEC_URL = '__EXEC_URL__'; // filled in by the script when the page is served
@@ -302,7 +302,12 @@ function call(fn, args, done){
     runner[fn].apply(runner,args);
   }
   if(window.fetch&&/^https:/.test(EXEC_URL)){
-    networkTimer=setTimeout(function(){fallback(new Error('HTTP request timed out'));},10000);
+    // A save that is slow is still running on the server: sending it again through the fallback
+    // only queues a second copy behind it. Saves wait longer and never resend on a timeout.
+    var isSave = fn === 'api_save';
+    networkTimer=setTimeout(function(){
+      if(isSave) finish({ok:false,error:'Request timed out'}); else fallback(new Error('HTTP request timed out'));
+    }, isSave ? 45000 : 10000);
     fetch(EXEC_URL,{method:'POST',redirect:'follow',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body)})
       .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
       .then(finish).catch(fallback);
@@ -353,15 +358,33 @@ function saveChartCache(range,today,result){
 function clearChartCaches(){
   [7,15,30,90,365,730].forEach(function(n){ try { store.removeItem(chartCacheKey(n)); } catch(e) {} });
 }
+// One save request at a time: changes made while a save is running are sent together afterwards.
+var saving=false, pendingSave={upserts:{}, deletes:{}};
 function save(upserts, deletes){
   var del={}; (deletes||[]).forEach(function(u){del[u]=1;});
   upserts.forEach(function(u){del[u.uid]=1;});
   S.rows = S.rows.filter(function(r){return !del[r.uid];}).concat(upserts);
+  upserts.forEach(function(u){ pendingSave.upserts[u.uid]=u; delete pendingSave.deletes[u.uid]; });
+  (deletes||[]).forEach(function(id){ pendingSave.deletes[id]=1; delete pendingSave.upserts[id]; });
   clearChartCaches();
   render(); status(t().saving);
-  call('api_save', [S.key, upserts, deletes||[], S.date], function(res){
-    if (!res || !res.ok) { status(t().failed(res&&res.error||'No response'), true); return; }
+  flushSave();
+}
+function flushSave(){
+  if (saving) return;
+  var ups=Object.keys(pendingSave.upserts).map(function(k){return pendingSave.upserts[k];}), dels=Object.keys(pendingSave.deletes);
+  if (!ups.length && !dels.length) return;
+  pendingSave={upserts:{}, deletes:{}}; saving=true;
+  call('api_save', [S.key, ups, dels, S.date], function(res){
+    saving=false;
+    if (!res || !res.ok) {
+      // Keep the failed changes (unless changed again meanwhile) so the next save sends them too.
+      ups.forEach(function(u){ if(!pendingSave.upserts[u.uid]&&!pendingSave.deletes[u.uid]) pendingSave.upserts[u.uid]=u; });
+      dels.forEach(function(id){ if(!pendingSave.upserts[id]) pendingSave.deletes[id]=1; });
+      status(t().failed(res&&res.error||'No response'), true); return;
+    }
     setServerRevision(res.rev);
+    if (Object.keys(pendingSave.upserts).length || Object.keys(pendingSave.deletes).length) return flushSave();
     var other = S.rows.filter(function(r){ return r.date !== S.date && !(kind(r)==='sleep' && r.end && iso(new Date(endTs(r)))===S.date); });
     S.rows = other.concat(res.rows); cacheRows(res.rev, S.date); lastSync=nowHM(); status(t().synced(lastSync)); render();
   });
