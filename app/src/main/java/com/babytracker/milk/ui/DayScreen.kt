@@ -156,8 +156,8 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
             item {
                 Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) { Box {
                     // Happy horse on the right of the total.
-                    Image(painterResource(R.drawable.horse_jump), null,
-                        Modifier.align(Alignment.CenterEnd).padding(end = 10.dp).width(76.dp))
+                    Image(painterResource(R.drawable.horse_running), null,
+                        Modifier.align(Alignment.CenterEnd).padding(end = 10.dp).width(80.dp))
                     Column(Modifier.padding(20.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(if (isToday) t.milkToday else t.milkThisDay, style = MaterialTheme.typography.labelLarge)
                         Text((if (day.anyApprox) "~" else "") + "${day.totalMl} ml", style = MaterialTheme.typography.displayMedium,
@@ -328,10 +328,10 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
                 onClick = { editFeeding = Feeding(timestamp = defaultTimestamp(), amountMl = 0) },
                 icon = { Icon(Icons.Filled.Add, null) },
                 text = { Text(t.addFeeding) },
-                modifier = Modifier.padding(top = 38.dp),
+                modifier = Modifier.padding(top = 44.dp),
             )
-            Image(painterResource(R.drawable.horse_peek), null,
-                Modifier.align(Alignment.TopEnd).padding(end = 8.dp).width(68.dp).zIndex(1f))
+            Image(painterResource(R.drawable.horse_peeking), null,
+                Modifier.align(Alignment.TopEnd).padding(end = 6.dp).width(76.dp).zIndex(1f))
         }
     }
 
