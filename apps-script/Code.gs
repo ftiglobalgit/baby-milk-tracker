@@ -106,42 +106,6 @@ function api_save(key, upserts, deletes, date) {
   return sync_(upserts || [], deletes || [], '', date);
 }
 
-function readChartRawDays_(startDate, endDate) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate || '') || !/^\d{4}-\d{2}-\d{2}$/.test(endDate || '') || startDate > endDate) throw new Error('Invalid chart range');
-  var byDate = {};
-  monthTabs_().forEach(function (sh) {
-    var month = monthIso_(sh.getName());
-    if (!month || month > endDate.slice(0, 7) || month < startDate.slice(0, 7)) return;
-    var last = sh.getLastRow();
-    if (last < 2) return;
-    // Scan the date column, then fetch A:G only for rows in the requested range.
-    var dateValues = sh.getRange(2, 1, last - 1, 1).getValues(), matched = [];
-    dateValues.forEach(function (cell, i) {
-      var date = fromSheetDate_(cell[0]);
-      if (date >= startDate && date <= endDate) matched.push(i + 2);
-    });
-    var groups = [];
-    matched.forEach(function (row) {
-      var previous = groups[groups.length - 1];
-      if (previous && row === previous.start + previous.count) previous.count++;
-      else groups.push({ start: row, count: 1 });
-    });
-    groups.forEach(function (group) {
-      sh.getRange(group.start, 1, group.count, NCOL).getValues().forEach(function (r) {
-        var date = fromSheetDate_(r[COL.date]), type = String(r[COL.type] || '').trim();
-        if (!date || !type) return;
-        var day = byDate[date] || (byDate[date] = { date: date, ml: 0, bottles: 0, sleep: 0, pee: 0, poop: 0 });
-        var kind = classify_(type);
-        if (kind === 'bottle') { var amount = r[COL.ml]; day.ml += typeof amount === 'string' ? (Number(amount.replace(/[^0-9.]/g, '')) || 0) : (Number(amount) || 0); day.bottles++; }
-        else if (kind === 'pee') day.pee++;
-        else if (kind === 'poop') day.poop++;
-        else if (kind === 'both') { day.pee++; day.poop++; }
-      });
-    });
-  });
-  return Object.keys(byDate).sort().map(function (date) { return byDate[date]; });
-}
-
 function chartCacheKey_(revision, monthlyMode, startDate, endDate) {
   return 'chart_v6_' + revision + '_' + (monthlyMode ? 'm' : 'd') + '_' + startDate + '_' + endDate;
 }
@@ -151,7 +115,8 @@ function api_chart(key, startDate, endDate, includeMonthly) {
   var monthlyMode = includeMonthly !== false, cache = CacheService.getScriptCache();
   var cacheKey = chartCacheKey_(rev_(), monthlyMode, startDate, endDate), cached = cache.get(cacheKey);
   if (cached) { try { return JSON.parse(cached); } catch (ignore) {} }
-  return withLock_(function () {
+  timeStart_('chart', (monthlyMode ? 'monthly ' : 'daily ') + startDate + '..' + endDate);
+  var out = withLock_(function () {
     var currentRev = rev_();
     cacheKey = chartCacheKey_(currentRev, monthlyMode, startDate, endDate);
     cached = cache.get(cacheKey);
@@ -174,8 +139,11 @@ function api_chart(key, startDate, endDate, includeMonthly) {
       result = { ok: true, monthly: monthly, rev: currentRev };
     }
     try { cache.put(cacheKey, JSON.stringify(result), 120); } catch (e) { /* Cache is optional; response remains valid. */ }
+    timeMark_('build');
     return result;
   });
+  timeEnd_();
+  return out;
 }
 function readDateCached_(iso, revision) {
   var cache = CacheService.getScriptCache(), key = 'day_v1_' + revision + '_' + iso, cached = cache.get(key);
@@ -215,29 +183,101 @@ function onEdit(e) {
       var stamps = data.map(function (r) { return [r[0] && r[2] ? Date.now() : '']; });
       sh.getRange(first, COL.updated + 1, n, 1).setValues(stamps);
     }
+    timeStart_('hand edit', sh.getName());
     var touched = {}; touched[sh.getName()] = true;
     var changedTabs = readAll_(touched);
+    timeMark_('read');
     rebuildSummaries_(changedTabs.rows, touched);
+    timeMark_('summary');
     rebuildMonthlySummaries_(touched);
+    timeMark_('monthly');
     bumpRev_();
+    timeEnd_();
   } catch (err) { try { Logger.log('onEdit summary refresh failed: ' + err); } catch (ignore) {} }
 }
 
 function sync_(upserts, deletes, rev, scopeDate) {
-  return withLock_(function () {
-    var changed = upserts.length > 0 || deletes.length > 0;
-    if (!changed && rev && rev === rev_()) return { ok: true, unchanged: true, rev: rev };
+  var changed = upserts.length > 0 || deletes.length > 0;
+  timeStart_(changed ? 'save' : 'load', upserts.length + ' up, ' + deletes.length + ' del');
+  var result = withLock_(function () {
+    timeMark_('lock');
+    if (!changed && rev && rev === rev_()) { timeMark_('rev'); return { ok: true, unchanged: true, rev: rev }; }
     if (changed) {
       var touched = applyChanges_(upserts, deletes);
       var changedTabs = readAll_(touched);
+      timeMark_('read');
       rebuildSummaries_(changedTabs.rows, touched);
+      timeMark_('summary');
       rebuildMonthlySummaries_(touched);
+      timeMark_('monthly');
       var nextRev = bumpRev_();
-      return { ok: true, rows: scopeDate ? readDateCached_(scopeDate, nextRev).rows : readAll_().rows, rev: nextRev };
+      var rows;
+      if (!scopeDate) rows = readAll_().rows;
+      else if (coversDate_(touched, scopeDate)) {
+        // The touched tabs were just read: answer from memory instead of reading the day again.
+        rows = rowsForDate_(changedTabs.rows, scopeDate);
+        try { CacheService.getScriptCache().put('day_v1_' + nextRev + '_' + scopeDate, JSON.stringify({ rows: rows }), 300); } catch (e) {}
+      } else rows = readDateCached_(scopeDate, nextRev).rows;
+      timeMark_('day');
+      return { ok: true, rows: rows, rev: nextRev };
     }
     var currentRev = rev_();
-    return { ok: true, rows: scopeDate ? readDateCached_(scopeDate, currentRev).rows : readAll_().rows, rev: currentRev };
+    var out = { ok: true, rows: scopeDate ? readDateCached_(scopeDate, currentRev).rows : readAll_().rows, rev: currentRev };
+    timeMark_('day');
+    return out;
   });
+  timeEnd_(result.unchanged ? 'unchanged' : '');
+  return result;
+}
+
+/** True when every tab that readDate_(iso) would read is among the touched tabs (or doesn't exist). */
+function coversDate_(touched, iso) {
+  var names = {};
+  monthTabs_().forEach(function (sh) { names[sh.getName()] = true; });
+  return [iso, prevDay_(iso)].every(function (d) { var t = tabName_(d); return touched[t] || !names[t]; });
+}
+/** The same rows readDate_ returns, picked from rows already in memory. */
+function rowsForDate_(rows, iso) {
+  var prevIso = prevDay_(iso);
+  return rows.filter(function (r) { return includeDateRowForSync_(r.date, r.type, iso, prevIso); });
+}
+function prevDay_(iso) {
+  var d = new Date(iso + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Timing log (temporary, to find what makes a save slow). Each request adds one row to the
+ * hidden tab _BoSipTimings: when, what, total ms, and ms per stage. Set TIMING_LOG = false to stop.
+ */
+var TIMING_LOG = true;
+const TIMING_SHEET = '_BoSipTimings';
+var timing_ = null;
+function timeStart_(action, detail) {
+  if (!TIMING_LOG) return;
+  var now = Date.now();
+  timing_ = { action: action, detail: detail || '', start: now, last: now, parts: [] };
+}
+function timeMark_(label) {
+  if (!timing_) return;
+  var now = Date.now();
+  timing_.parts.push(label + ' ' + (now - timing_.last));
+  timing_.last = now;
+}
+function timeEnd_(note) {
+  if (!timing_) return;
+  var t = timing_; timing_ = null;
+  try {
+    var ss = ss_(), sh = ss.getSheetByName(TIMING_SHEET);
+    if (!sh) {
+      sh = ss.insertSheet(TIMING_SHEET);
+      sh.getRange(1, 1, 1, 5).setValues([['When', 'Action', 'Total ms', 'Detail', 'Stages (ms)']]).setFontWeight('bold');
+      sh.hideSheet();
+    }
+    sh.appendRow([new Date(t.start), t.action, Date.now() - t.start, t.detail + (note ? ', ' + note : ''), t.parts.join(', ')]);
+    if (sh.getLastRow() > 500) sh.deleteRows(2, 250); // keep the log small
+  } catch (e) { /* the log must never break a sync */ }
 }
 
 /**
@@ -263,7 +303,13 @@ function json_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
 
-function tz_() { return SpreadsheetApp.getActive().getSpreadsheetTimeZone(); }
+/**
+ * Per-request memo. Apps Script resets globals on every execution, so these never go stale
+ * across requests; tabFor_ clears monthTabs when it inserts a tab.
+ */
+var memo_ = {};
+function ss_() { return memo_.ss || (memo_.ss = SpreadsheetApp.getActive()); }
+function tz_() { return memo_.tz || (memo_.tz = ss_().getSpreadsheetTimeZone()); }
 
 /** 'yyyy-MM-dd' -> '12_2026' */
 function tabName_(iso) {
@@ -277,18 +323,20 @@ function monthKey_(name) {
 }
 
 function monthTabs_() {
-  return SpreadsheetApp.getActive().getSheets().filter(function (s) { return monthKey_(s.getName()) !== null; });
+  if (!memo_.monthTabs) memo_.monthTabs = ss_().getSheets().filter(function (s) { return monthKey_(s.getName()) !== null; });
+  return memo_.monthTabs;
 }
 
 /** Gets or creates the tab for a month, keeping tabs in time order. */
 function tabFor_(iso) {
-  var ss = SpreadsheetApp.getActive();
+  var ss = ss_();
   var name = tabName_(iso);
   var sh = ss.getSheetByName(name);
   if (sh) return sh;
   var key = monthKey_(name);
   var index = ss.getSheets().filter(function (s) { var k = monthKey_(s.getName()); return k !== null && k < key; }).length;
   sh = ss.insertSheet(name, index);
+  memo_.monthTabs = null;
   sh.getRange(1, 1, 1, NCOL).setValues([HEADERS]).setFontWeight('bold');
   sh.getRange(1, SUMMARY_COL, 1, SUMMARY_HEADERS.length).setValues([SUMMARY_HEADERS]).setFontWeight('bold');
   sh.setFrozenRows(1);
@@ -337,8 +385,9 @@ function readAll_(onlyTabs) {
   var rows = [], where = {};
   monthTabs_().forEach(function (sh) {
     if (onlyTabs && !onlyTabs[sh.getName()]) return;
-    var n = dataRowCount_(sh);
-    if (!n) return;
+    // Read A:G down to the last used row in one go; empty rows below the data are skipped below.
+    var n = sh.getLastRow() - 1;
+    if (n < 1) return;
     var range = sh.getRange(2, 1, n, NCOL);
     var values = range.getValues();
     var formats = range.getNumberFormats();
@@ -388,7 +437,7 @@ function findRowsByUid_(uids) {
     keys.forEach(function (uid) {
       idRange.createTextFinder(uid).matchEntireCell(true).findAll().forEach(function (cell) {
         var values = sh.getRange(cell.getRow(), 1, 1, NCOL).getValues()[0];
-        where[uid] = { sheet: sh, row: cell.getRow(), date: fromSheetDate_(values[COL.date]), updated: Number(values[COL.updated]) || 0 };
+        where[uid] = { sheet: sh, row: cell.getRow(), date: fromSheetDate_(values[COL.date]), time: fromSheetTime_(values[COL.time]), updated: Number(values[COL.updated]) || 0 };
       });
     });
   });
@@ -398,7 +447,7 @@ function findRowsByUid_(uids) {
 const TOMBSTONE_SHEET = '_BoSipDeleted';
 
 function tombstoneSheet_() {
-  var ss = SpreadsheetApp.getActive();
+  var ss = ss_();
   var sh = ss.getSheetByName(TOMBSTONE_SHEET);
   if (!sh) {
     sh = ss.insertSheet(TOMBSTONE_SHEET);
@@ -432,9 +481,7 @@ function putTombstone_(state, uid, updated) {
 /** Reads only one month tab and returns entries for one local calendar day. */
 function readDate_(iso) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || '')) throw new Error('Invalid sync date');
-  var prev = new Date(iso + 'T00:00:00Z');
-  prev.setUTCDate(prev.getUTCDate() - 1);
-  var prevIso = prev.toISOString().slice(0, 10);
+  var prevIso = prevDay_(iso);
   var tabNames = {};
   tabNames[tabName_(iso)] = true;
   tabNames[tabName_(prevIso)] = true;
@@ -507,8 +554,11 @@ function mlFormat_(u) { return isBottle_(u.type) && u.approx ? APPROX_FORMAT : '
 
 function applyChanges_(upserts, deletes) {
   var requestedUids = upserts.map(function (u) { return u.uid; }).concat(deletes.map(function (d) { return typeof d === 'string' ? d : d.uid; }));
-  var where = findRowsByUid_(requestedUids), tomb = tombstones_();
-  var toDelete = [], appends = {}, touched = {};
+  var where = findRowsByUid_(requestedUids);
+  timeMark_('find');
+  var tomb = tombstones_();
+  timeMark_('tombstones');
+  var toDelete = [], appends = {}, touched = {}, needSort = {};
   function touch(iso) { touched[tabName_(iso)] = true; touched[tabName_(nextDay_(iso))] = true; }
   upserts.forEach(function (u) {
     var uid = String(u.uid || ''), incoming = Number(u.updated) || Date.now();
@@ -522,13 +572,15 @@ function applyChanges_(upserts, deletes) {
     touch(u.date);
     if (at && at.date) touch(at.date);
     if (at && at.sheet.getName() === target) {
+      // Same tab: the row's place only changes when its date or time changed.
+      if (at.date !== u.date || at.time !== u.time) needSort[target] = true;
       at.sheet.getRange(at.row, 1, 1, NCOL).setValues([row]);
       at.sheet.getRange(at.row, COL.ml + 1).setNumberFormat(mlFormat_(u));
       at.updated = incoming;
     } else {
       if (at) toDelete.push(at);
-      var a = appends[target] = appends[target] || { date: u.date, rows: [], formats: [] };
-      a.rows.push(row); a.formats.push([mlFormat_(u)]);
+      var a = appends[target] = appends[target] || { date: u.date, rows: [], formats: [], keys: [] };
+      a.rows.push(row); a.formats.push([mlFormat_(u)]); a.keys.push(u.date + ' ' + u.time);
     }
   });
   deletes.forEach(function (item) {
@@ -548,38 +600,57 @@ function applyChanges_(upserts, deletes) {
     var m = name.match(MONTH_TAB);
     if (m) touch(m[2] + '-' + ('0' + m[1]).slice(-2) + '-28');
   });
+  timeMark_('update');
+  // Deletes: remove just those A-G cells and shift the rows below up. Order stays sorted and the
+  // I-P summary block next to it is not moved (it is rebuilt afterwards anyway).
   var bySheet = {};
   toDelete.forEach(function (d) {
-    var g = bySheet[d.sheet.getName()] = bySheet[d.sheet.getName()] || { sheet: d.sheet, rows: [] };
-    g.rows.push(d.row);
+    var g = bySheet[d.sheet.getName()] = bySheet[d.sheet.getName()] || { sheet: d.sheet, rows: {} };
+    g.rows[d.row] = true;
   });
   Object.keys(bySheet).forEach(function (name) {
-    var g = bySheet[name], n = dataRowCount_(g.sheet);
-    var values = g.sheet.getRange(2, 1, n, NCOL).getValues();
-    var mlFormats = g.sheet.getRange(2, COL.ml + 1, n, 1).getNumberFormats();
-    var drop = {};
-    g.rows.forEach(function (r) { drop[r - 2] = true; });
-    var kept = values.filter(function (_, i) { return !drop[i]; });
-    var keptFormats = mlFormats.filter(function (_, i) { return !drop[i]; });
-    g.sheet.getRange(2, 1, n, NCOL).clearContent();
-    if (kept.length) {
-      g.sheet.getRange(2, 1, kept.length, NCOL).setValues(kept);
-      g.sheet.getRange(2, COL.ml + 1, kept.length, 1).setNumberFormats(keptFormats);
-    }
+    var g = bySheet[name];
+    rowRuns_(Object.keys(g.rows).map(Number)).forEach(function (run) {
+      g.sheet.getRange(run.start, 1, run.count, NCOL).deleteCells(SpreadsheetApp.Dimension.ROWS);
+    });
   });
+  timeMark_('delete');
   Object.keys(appends).forEach(function (name) {
-    var sh = tabFor_(appends[name].date), rows = appends[name].rows, start = dataRowCount_(sh) + 2;
-    sh.getRange(start, 2, rows.length, 1).setNumberFormat('@');
+    var a = appends[name], sh = tabFor_(a.date), start = dataRowCount_(sh) + 2;
+    // Write the new rows in date/time order; the tab only needs a sort when they go before the last row.
+    var order = a.rows.map(function (_, i) { return i; }).sort(function (x, y) { return a.keys[x] < a.keys[y] ? -1 : a.keys[x] > a.keys[y] ? 1 : x - y; });
+    var rows = order.map(function (i) { return a.rows[i]; }), formats = order.map(function (i) { return a.formats[i]; });
+    if (start > 2) {
+      var lastRow = sh.getRange(start - 1, 1, 1, 2).getValues()[0];
+      if (appendNeedsSort_(fromSheetDate_(lastRow[0]) + ' ' + (fromSheetTime_(lastRow[1]) || ''), a.keys[order[0]])) needSort[name] = true;
+    }
+    sh.getRange(start, 1, rows.length, 2).setNumberFormats(rows.map(function () { return ['dd/MM/yyyy', '@']; }));
     sh.getRange(start, 7, rows.length, 1).setNumberFormat('@');
     sh.getRange(start, 1, rows.length, NCOL).setValues(rows);
-    sh.getRange(start, COL.ml + 1, rows.length, 1).setNumberFormats(appends[name].formats);
+    sh.getRange(start, COL.ml + 1, rows.length, 1).setNumberFormats(formats);
   });
+  timeMark_('append');
   monthTabs_().forEach(function (sh) {
-    if (!touched[sh.getName()]) return;
+    if (!needSort[sh.getName()]) return;
     var n = dataRowCount_(sh);
     if (n > 1) sh.getRange(2, 1, n, NCOL).sort([{ column: 1, ascending: true }, { column: 2, ascending: true }]);
   });
+  timeMark_('sort');
   return touched;
+}
+/** Row numbers -> runs of consecutive rows, bottom run first so deleting one doesn't move the next. */
+function rowRuns_(rows) {
+  var runs = [];
+  rows.slice().sort(function (a, b) { return b - a; }).forEach(function (row) {
+    var run = runs[runs.length - 1];
+    if (run && row === run.start - 1) { run.start = row; run.count++; }
+    else runs.push({ start: row, count: 1 });
+  });
+  return runs;
+}
+/** 'yyyy-MM-dd HH:mm' keys: new rows go after the last row unless they are earlier. */
+function appendNeedsSort_(lastKey, firstNewKey) {
+  return firstNewKey < lastKey;
 }
 /** "2h40", "14h", "0h25" like the Keep notes. */
 function keepTime_(hhmm) {
@@ -608,7 +679,7 @@ const MONTHLY_SUMMARY_SHEET = 'Monthly';
 const LEGACY_MONTHLY_SUMMARY_SHEET = '_BoSipMonthly';
 const MONTHLY_SUMMARY_HEADERS = ['Month','Milk avg (ml/day)','Milk days','Pee avg/day','Poop avg/day','Diaper days','Sleep avg (min/day)','Sleep days'];
 function monthlySummarySheet_(){
-  var ss=SpreadsheetApp.getActive(),sh=ss.getSheetByName(MONTHLY_SUMMARY_SHEET);
+  var ss=ss_(),sh=ss.getSheetByName(MONTHLY_SUMMARY_SHEET);
   if(!sh){
     var legacy=ss.getSheetByName(LEGACY_MONTHLY_SUMMARY_SHEET);
     if(legacy){legacy.setName(MONTHLY_SUMMARY_SHEET);sh=legacy;}
@@ -767,8 +838,9 @@ function rebuildSummaries_(rows, onlyTabs) {
     sh.getRange(1, SUMMARY_COL, out.length, SUMMARY_HEADERS.length).setValues(out);
     if (totalFormats.length) sh.getRange(2, SUMMARY_COL + 1, totalFormats.length, 1).setNumberFormats(totalFormats);
     sh.getRange(1, SUMMARY_COL, 1, SUMMARY_HEADERS.length).setFontWeight('bold');
-    sh.getCharts().forEach(function (c) { sh.removeChart(c); });
-    if (out.length > 1) {
+    // The chart's range (I1:J32) never changes, so it is drawn once and then just follows the data.
+    // Re-inserting it on every save was one of the slowest calls in a sync.
+    if (out.length > 1 && !sh.getCharts().length) {
       sh.insertChart(sh.newChart()
         .setChartType(Charts.ChartType.COLUMN)
         .addRange(sh.getRange('I1:J32'))
