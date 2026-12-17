@@ -118,3 +118,35 @@ test("generated PAGE_HTML is synchronized with the web source", () => {
   assert.ok(match, "expected generated PAGE_HTML block");
   assert.equal(match[1], webPage);
 });
+
+test("deleted rows are grouped into runs, bottom run first", () => {
+  const runs = Array.from(sandbox.rowRuns_([5, 9, 6, 2, 10, 11]), (r) => [r.start, r.count]);
+  assert.deepEqual(runs, [[9, 3], [5, 2], [2, 1]]);
+});
+test("appending a later entry needs no sort, an earlier one does", () => {
+  assert.equal(sandbox.appendNeedsSort_("2026-12-17 09:00", "2026-12-17 09:30"), false);
+  assert.equal(sandbox.appendNeedsSort_("2026-12-17 09:00", "2026-12-17 09:00"), false);
+  assert.equal(sandbox.appendNeedsSort_("2026-12-17 09:00", "2026-12-17 08:59"), true);
+  assert.equal(sandbox.appendNeedsSort_("2026-12-17 09:00", "2026-12-16 23:00"), true);
+});
+test("previous day crosses month and year ends", () => {
+  assert.equal(sandbox.prevDay_("2026-12-01"), "2026-11-30");
+  assert.equal(sandbox.prevDay_("2027-01-01"), "2026-12-31");
+  assert.equal(sandbox.prevDay_("2028-03-01"), "2028-02-29");
+});
+test("day rows from memory match the day view rules", () => {
+  const rows = [
+    { uid: "a", date: "2026-12-17", type: "sữa" },
+    { uid: "b", date: "2026-12-16", type: "sữa" },
+    { uid: "c", date: "2026-12-16", type: "ngủ" },
+    { uid: "d", date: "2026-12-16", type: "pha sữa" },
+    { uid: "e", date: "2026-12-15", type: "ngủ" },
+    { uid: "f", date: "2026-12-17", type: "bỉm tè" },
+  ];
+  assert.deepEqual(sandbox.rowsForDate_(rows, "2026-12-17").map((r) => r.uid), ["a", "c", "d", "f"]);
+});
+test("the month chart is drawn once, not re-inserted on every save", () => {
+  const source = sandbox.rebuildSummaries_.toString();
+  assert.doesNotMatch(source, /removeChart/);
+  assert.match(source, /!sh\.getCharts\(\)\.length/);
+});
