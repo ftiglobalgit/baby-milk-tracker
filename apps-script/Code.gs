@@ -202,8 +202,11 @@ function sync_(upserts, deletes, rev, scopeDate) {
   var result = withLock_(function () {
     timeMark_('lock');
     if (!changed && rev && rev === rev_()) { timeMark_('rev'); return { ok: true, unchanged: true, rev: rev }; }
-    if (changed) {
-      var touched = applyChanges_(upserts, deletes);
+    var touched = changed ? applyChanges_(upserts, deletes) : {};
+    // A resend of a change the Sheet already has (same or older timestamp) changes nothing:
+    // skip the rebuild and keep the revision, so other phones don't download again.
+    if (changed && !Object.keys(touched).length) timeMark_('nothing new');
+    else if (changed) {
       var changedTabs = readAll_(touched);
       timeMark_('read');
       rebuildSummaries_(changedTabs.rows, touched);
@@ -424,24 +427,51 @@ function readAll_(onlyTabs) {
   return { rows: rows, where: where };
 }
 
-/** Locate only the requested UIDs by searching the ID column; avoid reading every row of every tab. */
-function findRowsByUid_(uids) {
+/**
+ * Finds the requested UIDs with one spreadsheet-wide search per 50 UIDs, instead of one search
+ * per UID per month tab. The same search also finds their tombstones, so the whole
+ * _BoSipDeleted tab no longer has to be read on every save.
+ * Returns { where: { uid: {sheet, row, date, time, updated} }, tomb: { map: { uid: {updated, row} } } }.
+ */
+function findUids_(uids) {
   var wanted = {};
   uids.forEach(function (uid) { if (uid) wanted[String(uid)] = true; });
-  var where = {}, keys = Object.keys(wanted);
-  if (!keys.length) return where;
-  monthTabs_().forEach(function (sh) {
-    var last = sh.getLastRow();
-    if (last < 2) return;
-    var idRange = sh.getRange(2, COL.uid + 1, last - 1, 1);
-    keys.forEach(function (uid) {
-      idRange.createTextFinder(uid).matchEntireCell(true).findAll().forEach(function (cell) {
-        var values = sh.getRange(cell.getRow(), 1, 1, NCOL).getValues()[0];
-        where[uid] = { sheet: sh, row: cell.getRow(), date: fromSheetDate_(values[COL.date]), time: fromSheetTime_(values[COL.time]), updated: Number(values[COL.updated]) || 0 };
+  var where = {}, tomb = { sheet: null, map: {} }, keys = Object.keys(wanted);
+  if (!keys.length) return { where: where, tomb: tomb };
+  var monthNames = {};
+  monthTabs_().forEach(function (sh) { monthNames[sh.getName()] = true; });
+  for (var i = 0; i < keys.length; i += 50) {
+    ss_().createTextFinder(uidPattern_(keys.slice(i, i + 50)))
+      .useRegularExpression(true).matchEntireCell(true).matchCase(true).findAll()
+      .forEach(function (cell) {
+        var sh = cell.getSheet(), name = sh.getName(), row = cell.getRow(), col = cell.getColumn();
+        if (row < 2) return;
+        if (monthNames[name] && col === COL.uid + 1) {
+          var values = sh.getRange(row, 1, 1, NCOL).getValues()[0], uid = String(values[COL.uid]);
+          if (!wanted[uid]) return;
+          where[uid] = { sheet: sh, row: row, date: fromSheetDate_(values[COL.date]),
+            time: fromSheetTime_(values[COL.time]), updated: Number(values[COL.updated]) || 0 };
+        }
       });
-    });
-  });
-  return where;
+  }
+  // _BoSipDeleted is hidden, so it gets its own search rather than relying on the spreadsheet-wide one.
+  var tsh = ss_().getSheetByName(TOMBSTONE_SHEET);
+  if (tsh && tsh.getLastRow() > 1) {
+    tomb.sheet = tsh;
+    var ids = tsh.getRange(2, 1, tsh.getLastRow() - 1, 1);
+    for (var j = 0; j < keys.length; j += 50) {
+      ids.createTextFinder(uidPattern_(keys.slice(j, j + 50))).useRegularExpression(true).matchEntireCell(true).matchCase(true).findAll()
+        .forEach(function (cell) {
+          var t = tsh.getRange(cell.getRow(), 1, 1, 2).getValues()[0];
+          if (wanted[String(t[0])] && Number(t[1]) > 0) tomb.map[String(t[0])] = { updated: Number(t[1]), row: cell.getRow() };
+        });
+    }
+  }
+  return { where: where, tomb: tomb };
+}
+/** Regex matching any of the UIDs exactly. */
+function uidPattern_(uids) {
+  return '^(' + uids.map(function (u) { return String(u).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|') + ')$';
 }
 
 const TOMBSTONE_SHEET = '_BoSipDeleted';
@@ -457,25 +487,11 @@ function tombstoneSheet_() {
   return sh;
 }
 
-function tombstones_() {
-  var sh = tombstoneSheet_(), last = sh.getLastRow(), map = {};
-  if (last < 2) return { sheet: sh, map: map };
-  sh.getRange(2, 1, last - 1, 3).getValues().forEach(function (r, i) {
-    if (r[0] && Number(r[1]) > 0) map[String(r[0])] = { updated: Number(r[1]), row: i + 2 };
-  });
-  return { sheet: sh, map: map };
-}
-
 function putTombstone_(state, uid, updated) {
-  var old = state.map[uid];
-  var values = [[uid, updated, Date.now()]];
-  if (old) state.sheet.getRange(old.row, 1, 1, 3).setValues(values);
-  else {
-    var row = state.sheet.getLastRow() + 1;
-    state.sheet.getRange(row, 1, 1, 3).setValues(values);
-    state.map[uid] = { updated: updated, row: row };
-  }
-  state.map[uid] = { updated: updated, row: old ? old.row : state.sheet.getLastRow() };
+  var sh = state.sheet || (state.sheet = tombstoneSheet_());
+  var old = state.map[uid], row = old ? old.row : sh.getLastRow() + 1;
+  sh.getRange(row, 1, 1, 3).setValues([[uid, updated, Date.now()]]);
+  state.map[uid] = { updated: updated, row: row };
 }
 
 /** Reads only one month tab and returns entries for one local calendar day. */
@@ -554,10 +570,8 @@ function mlFormat_(u) { return isBottle_(u.type) && u.approx ? APPROX_FORMAT : '
 
 function applyChanges_(upserts, deletes) {
   var requestedUids = upserts.map(function (u) { return u.uid; }).concat(deletes.map(function (d) { return typeof d === 'string' ? d : d.uid; }));
-  var where = findRowsByUid_(requestedUids);
+  var found = findUids_(requestedUids), where = found.where, tomb = found.tomb;
   timeMark_('find');
-  var tomb = tombstones_();
-  timeMark_('tombstones');
   var toDelete = [], appends = {}, touched = {}, needSort = {};
   function touch(iso) { touched[tabName_(iso)] = true; touched[tabName_(nextDay_(iso))] = true; }
   upserts.forEach(function (u) {
@@ -1014,7 +1028,7 @@ const PAGE_HTML = String.raw`<!DOCTYPE html>
 <div id="modal" class="modal hidden"><div class="sheet" id="sheet"></div></div>
 
 <script>
-var WEB_VERSION = '4.0.9';
+var WEB_VERSION = '4.0.10';
 var PAGE_SRC = '__PAGE_SRC__'; // where the server got this page: GitHub or built-in (reason)
 var NEEDS_API = 6; // daily summary reads and revision-aware chart cache
 var EXEC_URL = '__EXEC_URL__'; // filled in by the script when the page is served
@@ -1161,7 +1175,12 @@ function call(fn, args, done){
     runner[fn].apply(runner,args);
   }
   if(window.fetch&&/^https:/.test(EXEC_URL)){
-    networkTimer=setTimeout(function(){fallback(new Error('HTTP request timed out'));},10000);
+    // A save that is slow is still running on the server: sending it again through the fallback
+    // only queues a second copy behind it. Saves wait longer and never resend on a timeout.
+    var isSave = fn === 'api_save';
+    networkTimer=setTimeout(function(){
+      if(isSave) finish({ok:false,error:'Request timed out'}); else fallback(new Error('HTTP request timed out'));
+    }, isSave ? 45000 : 10000);
     fetch(EXEC_URL,{method:'POST',redirect:'follow',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body)})
       .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
       .then(finish).catch(fallback);
@@ -1212,15 +1231,33 @@ function saveChartCache(range,today,result){
 function clearChartCaches(){
   [7,15,30,90,365,730].forEach(function(n){ try { store.removeItem(chartCacheKey(n)); } catch(e) {} });
 }
+// One save request at a time: changes made while a save is running are sent together afterwards.
+var saving=false, pendingSave={upserts:{}, deletes:{}};
 function save(upserts, deletes){
   var del={}; (deletes||[]).forEach(function(u){del[u]=1;});
   upserts.forEach(function(u){del[u.uid]=1;});
   S.rows = S.rows.filter(function(r){return !del[r.uid];}).concat(upserts);
+  upserts.forEach(function(u){ pendingSave.upserts[u.uid]=u; delete pendingSave.deletes[u.uid]; });
+  (deletes||[]).forEach(function(id){ pendingSave.deletes[id]=1; delete pendingSave.upserts[id]; });
   clearChartCaches();
   render(); status(t().saving);
-  call('api_save', [S.key, upserts, deletes||[], S.date], function(res){
-    if (!res || !res.ok) { status(t().failed(res&&res.error||'No response'), true); return; }
+  flushSave();
+}
+function flushSave(){
+  if (saving) return;
+  var ups=Object.keys(pendingSave.upserts).map(function(k){return pendingSave.upserts[k];}), dels=Object.keys(pendingSave.deletes);
+  if (!ups.length && !dels.length) return;
+  pendingSave={upserts:{}, deletes:{}}; saving=true;
+  call('api_save', [S.key, ups, dels, S.date], function(res){
+    saving=false;
+    if (!res || !res.ok) {
+      // Keep the failed changes (unless changed again meanwhile) so the next save sends them too.
+      ups.forEach(function(u){ if(!pendingSave.upserts[u.uid]&&!pendingSave.deletes[u.uid]) pendingSave.upserts[u.uid]=u; });
+      dels.forEach(function(id){ if(!pendingSave.upserts[id]) pendingSave.deletes[id]=1; });
+      status(t().failed(res&&res.error||'No response'), true); return;
+    }
     setServerRevision(res.rev);
+    if (Object.keys(pendingSave.upserts).length || Object.keys(pendingSave.deletes).length) return flushSave();
     var other = S.rows.filter(function(r){ return r.date !== S.date && !(kind(r)==='sleep' && r.end && iso(new Date(endTs(r)))===S.date); });
     S.rows = other.concat(res.rows); cacheRows(res.rev, S.date); lastSync=nowHM(); status(t().synced(lastSync)); render();
   });
