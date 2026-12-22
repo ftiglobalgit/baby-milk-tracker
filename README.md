@@ -1,5 +1,9 @@
 # BoSip
 
+### [⬇ Download the latest Android app (BoSip.apk)](https://github.com/ftiglobalgit/baby-milk-tracker/releases/latest/download/BoSip.apk)
+
+This link always gives the newest version. Open the file on the phone and allow "Install unknown apps" when asked.
+
 A simple, offline Android app for parents to track how much milk a baby drinks each day, plus a diaper counter.
 
 ## Features
@@ -22,7 +26,7 @@ Kotlin, Jetpack Compose (Material 3), Room. minSdk 26 (Android 8.0), targetSdk 3
 
 ## Install the prebuilt APK
 
-Download **BoSip.apk** from the [latest GitHub Release](https://github.com/ftiglobalgit/baby-milk-tracker/releases/latest). Open it on the phone and allow "Install unknown apps" when asked. The release page hosts the APK as a release asset; do not download it from the repository's raw file URL.
+Use the [download link](https://github.com/ftiglobalgit/baby-milk-tracker/releases/latest/download/BoSip.apk) above, or see all versions on the [Releases page](https://github.com/ftiglobalgit/baby-milk-tracker/releases). Open it on the phone and allow "Install unknown apps" when asked. The release page hosts the APK as a release asset; do not download it from the repository's raw file URL.
 
 ## Build it yourself
 
