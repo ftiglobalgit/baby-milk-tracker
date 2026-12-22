@@ -118,17 +118,33 @@ jobs:
       - test-and-build
       - auto-merge
     runs-on: ubuntu-latest
+    # One publish at a time, so an older run cannot overwrite a newer release.
+    concurrency:
+      group: publish-android
+      cancel-in-progress: false
     steps:
       - name: Checkout merged main
         uses: actions/checkout@v4
         with:
           ref: main
 
-      - name: Download release APK from tested build
-        uses: actions/download-artifact@v4
+      # Build from merged main, not the PR's own build: that one lacks anything merged while it ran.
+      - name: Setup Java
+        uses: actions/setup-java@v4
         with:
-          name: BoSip-build-APKs
-          path: downloaded-apks
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Build release APK from main
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleRelease --stacktrace
 
       - name: Publish Android update
         id: publish-pr
@@ -138,7 +154,10 @@ jobs:
           test -n "$VERSION_CODE"
           test -n "$VERSION_NAME"
           echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
-          cp downloaded-apks/release/app-release.apk dist/BoSip.apk
+          APK=app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$APK" > /tmp/badging.txt
+          grep -F "versionCode='$VERSION_CODE' versionName='$VERSION_NAME'" /tmp/badging.txt
+          cp "$APK" dist/BoSip.apk
           cat > dist/version.json <<EOF
           {
             "versionCode": $VERSION_CODE,
