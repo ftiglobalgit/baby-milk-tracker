@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -42,10 +43,10 @@ import java.time.format.DateTimeFormatter
 private const val SETUP_URL = "https://github.com/ftiglobalgit/baby-milk-tracker/blob/main/docs/google-sheet-setup.md"
 
 @Composable
-fun SettingsScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
+fun SettingsScreen(vm: TrackerViewModel, modifier: Modifier = Modifier, bottomInset: Dp = 0.dp) {
     val t = LocalStrings.current
     Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).padding(bottom = bottomInset),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(t.settings, style = MaterialTheme.typography.headlineSmall)

@@ -27,7 +27,18 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -68,31 +79,49 @@ fun App(vm: TrackerViewModel) {
         LaunchedEffect(shared) { if (shared != null) tab = 2 }
 
         val ready by vm.ready.collectAsStateWithLifecycle()
+        val density = LocalDensity.current
+        val bar = remember(density) { BottomBarState(with(density) { 12.dp.toPx() }) }
+        val barShown = animateFloatAsState(if (bar.visible) 1f else 0f, tween(SLIDE_MS), label = "bar")
+        val date by vm.selectedDate.collectAsStateWithLifecycle()
+        LaunchedEffect(tab, date) { bar.show() } // the new content may be too short to scroll it back
         // The app is composed under the splash, so the Day screen and charts load while it shows.
         Box(Modifier.fillMaxSize()) {
         Scaffold(
+            modifier = Modifier.nestedScroll(bar),
             bottomBar = {
-                NavigationBar {
+                NavigationBar(Modifier.graphicsLayer { translationY = size.height * (1f - barShown.value) }) {
                     NavigationBarItem(
                         selected = tab == 0, onClick = { tab = 0 },
-                        icon = { Icon(Icons.Filled.Today, null) }, label = { Text(t.tabDay) },
+                        icon = { Icon(Icons.Filled.Today, null, Modifier.popOnChange(tab == 0)) }, label = { Text(t.tabDay) },
                     )
                     NavigationBarItem(
                         selected = tab == 1, onClick = { tab = 1 },
-                        icon = { Icon(painterResource(R.drawable.ic_horse), null) }, label = { Text(t.tabProgress) },
+                        icon = { Icon(painterResource(R.drawable.ic_horse), null, Modifier.popOnChange(tab == 1)) }, label = { Text(t.tabProgress) },
                     )
                     NavigationBarItem(
                         selected = tab == 2, onClick = { tab = 2 },
-                        icon = { Icon(Icons.Filled.Settings, null) }, label = { Text(t.tabSettings) },
+                        icon = { Icon(Icons.Filled.Settings, null, Modifier.popOnChange(tab == 2)) }, label = { Text(t.tabSettings) },
                     )
                 }
             },
         ) { padding ->
-            val m = Modifier.padding(padding)
-            when (tab) {
-                0 -> DayScreen(vm, m)
-                1 -> ProgressScreen(vm, m)
-                else -> SettingsScreen(vm, m)
+            // Screens reach under the bottom bar, so nothing jumps when it slides away.
+            val m = Modifier.padding(top = padding.calculateTopPadding())
+            val barHeight = padding.calculateBottomPadding()
+            AnimatedContent(
+                targetState = tab,
+                transitionSpec = {
+                    val dir = if (targetState > initialState) 1 else -1
+                    (slideInHorizontally(tween(SLIDE_MS)) { dir * it / 8 } + fadeIn(tween(SLIDE_MS))) togetherWith
+                        (slideOutHorizontally(tween(SLIDE_MS)) { -dir * it / 8 } + fadeOut(tween(SLIDE_MS / 2)))
+                },
+                label = "tab",
+            ) { shown ->
+                when (shown) {
+                    0 -> DayScreen(vm, m, barHeight) { barShown.value }
+                    1 -> ProgressScreen(vm, m, barHeight)
+                    else -> SettingsScreen(vm, m, barHeight)
+                }
             }
         }
         AnimatedVisibility(visible = !ready, exit = fadeOut()) { Splash(t.starting) }

@@ -26,7 +26,11 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,6 +43,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -51,7 +56,7 @@ import kotlin.math.max
 private val shortDate = DateTimeFormatter.ofPattern("d/M")
 
 @Composable
-fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
+fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier, bottomInset: Dp = 0.dp) {
     val t = LocalStrings.current
     val localStats by vm.history.collectAsStateWithLifecycle()
     val remoteStats by vm.chartHistory.collectAsStateWithLifecycle()
@@ -73,7 +78,7 @@ fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
     val best = periodStats.maxByOrNull { it.totalMl }?.takeIf { it.totalMl > 0 }
 
     Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).padding(bottom = bottomInset),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         // Banner: title on the left, baby hugging the horse standing on the card's bottom edge.
@@ -244,6 +249,10 @@ private fun BarChart(
     val avgColor = MaterialTheme.colorScheme.secondary
     val labelStyle = TextStyle(fontSize = 10.sp, color = labelColor)
 
+    // Bars grow from the axis when the data changes.
+    val grow = remember(stats) { Animatable(0f) }
+    LaunchedEffect(grow) { grow.animateTo(1f, tween(450)) }
+
     Canvas(Modifier.fillMaxWidth().height(220.dp)) {
         if (stats.isEmpty()) return@Canvas
         val rawMax = stats.maxOf { s -> series.maxOf { it.second(s) } }
@@ -273,7 +282,7 @@ private fun BarChart(
             series.forEachIndexed { j, (color, value) ->
                 val v = value(s)
                 if (v > 0) {
-                    val h = chartH * v / maxVal
+                    val h = chartH * v / maxVal * grow.value
                     val x = groupX + barW * j
                     drawRoundRect(
                         color, topLeft = Offset(x + 1f, topPad + chartH - h),
