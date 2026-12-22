@@ -157,7 +157,7 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
                 Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) { Box {
                     // Baby with a bottle on the left of the total, happy horse on the right.
                     Image(painterResource(R.drawable.baby_bottle), null,
-                        Modifier.align(Alignment.CenterStart).padding(start = 14.dp).width(68.dp))
+                        Modifier.align(Alignment.CenterStart).padding(start = 24.dp).width(51.dp))
                     Image(painterResource(R.drawable.horse_running), null,
                         Modifier.align(Alignment.CenterEnd).padding(end = 10.dp).width(80.dp))
                     Column(Modifier.padding(20.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
