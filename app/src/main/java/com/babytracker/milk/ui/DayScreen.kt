@@ -60,7 +60,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.babytracker.milk.data.Diaper
 import com.babytracker.milk.data.DiaperType
@@ -96,7 +105,13 @@ val SleepColor = Color(0xFF7E57C2)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
+fun DayScreen(
+    vm: TrackerViewModel,
+    modifier: Modifier = Modifier,
+    bottomInset: Dp = 0.dp,
+    /** How much of the bottom bar is on screen: 1 = shown, 0 = slid away. */
+    barShown: () -> Float = { 1f },
+) {
     val t = LocalStrings.current
     val day by vm.day.collectAsStateWithLifecycle()
     val sync by vm.sync.collectAsStateWithLifecycle()
@@ -104,6 +119,7 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
     val lastSleep by vm.lastSleep.collectAsStateWithLifecycle()
     val prepStatus by vm.prepStatus.collectAsStateWithLifecycle()
     val customAmounts by vm.customAmounts.collectAsStateWithLifecycle()
+    val buttonSpot by vm.addButtonSpot.collectAsStateWithLifecycle()
     val isToday = day.date == LocalDate.now()
     val zone = ZoneId.systemDefault()
     val dayFmt = remember(t) { DateTimeFormatter.ofPattern("EEE, d MMM yyyy", t.locale) }
@@ -125,17 +141,22 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
             .sortedByDescending { it.timestamp }
     }
 
+    var screenSize by remember { mutableStateOf(IntSize.Zero) }
+    val density = LocalDensity.current
+    val navInset = WindowInsets.navigationBars.getBottom(density).toFloat()
+
     // Pull down to sync with the Google Sheet.
     PullToRefreshBox(
         // Keep pull-to-refresh gesture, but hide the Material refresh spinner.
         // SyncLine already displays the textual syncing status at the top.
         isRefreshing = false,
         onRefresh = vm::syncNow,
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().onSizeChanged { screenSize = it },
     ) {
         LazyColumn(
-            Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 140.dp),
+            Modifier.fillMaxSize().slideOnChange(day.date.toEpochDay()),
+            // Room at the end for the Add feeding button, which sits there unless it was moved.
+            contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 60.dp + bottomInset),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
@@ -157,13 +178,14 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
                 Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) { Box {
                     // Baby with a bottle on the left of the total, happy horse on the right.
                     Image(painterResource(R.drawable.baby_bottle), null,
-                        Modifier.align(Alignment.CenterStart).padding(start = 24.dp).width(51.dp))
+                        Modifier.align(Alignment.CenterStart).padding(start = 24.dp).width(51.dp).hopOnChange(day.totalMl, day.date))
                     Image(painterResource(R.drawable.horse_running), null,
-                        Modifier.align(Alignment.CenterEnd).padding(end = 10.dp).width(80.dp))
+                        Modifier.align(Alignment.CenterEnd).padding(end = 10.dp).width(80.dp).hopOnChange(day.totalMl, day.date))
                     Column(Modifier.padding(20.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(if (isToday) t.milkToday else t.milkThisDay, style = MaterialTheme.typography.labelLarge)
                         Text((if (day.anyApprox) "~" else "") + "${day.totalMl} ml", style = MaterialTheme.typography.displayMedium,
-                            fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.popOnChange(day.totalMl, day.date))
                         Text(t.bottles(day.bottles) + if (day.breastfeeds > 0) ", " + t.breastfeeds(day.breastfeeds) else "",
                             style = MaterialTheme.typography.bodyMedium)
                     }
@@ -196,7 +218,7 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
                     }
                     if (ps != null) {
                         val total = (ps.expiresAt - ps.prep.timestamp).coerceAtLeast(1)
-                        val left = ((ps.expiresAt - now).toFloat() / total).coerceIn(0f, 1f)
+                        val left by animateFloatAsState(((ps.expiresAt - now).toFloat() / total).coerceIn(0f, 1f), tween(400), label = "prep")
                         LinearProgressIndicator(
                             progress = { left },
                             modifier = Modifier.fillMaxWidth().padding(top = 12.dp).height(6.dp).clip(CircleShape),
@@ -262,10 +284,10 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
                     }
                 }) {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        DiaperTile(t.pee, day.pee, PeeColor, Icons.Filled.WaterDrop, Modifier.weight(1f)) {
+                        DiaperTile(t.pee, day.pee, day.date, PeeColor, Icons.Filled.WaterDrop, Modifier.weight(1f)) {
                             editDiaper = Diaper(timestamp = defaultTimestamp(), type = DiaperType.PEE)
                         }
-                        DiaperTile(t.poop, day.poop, PoopColor, Icons.Filled.Grain, Modifier.weight(1f)) {
+                        DiaperTile(t.poop, day.poop, day.date, PoopColor, Icons.Filled.Grain, Modifier.weight(1f)) {
                             editDiaper = Diaper(timestamp = defaultTimestamp(), type = DiaperType.POOP)
                         }
                     }
@@ -280,7 +302,7 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            items(entries, key = { it.key }) { e ->
+            items(entries, key = { it.key }) { e -> Column(Modifier.animateItem()) {
                 when (e) {
                     is FeedEntry -> EntryRow(
                         time = (formatTime(e.timestamp) + (e.f.endTime?.let { "–" + formatTime(it) } ?: "")),
@@ -318,12 +340,20 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
                     )
                 }
                 HorizontalDivider()
-            }
+            } }
         }
         // The mascot peeks over the top of the Add feeding button, hooves on its edge.
-        Box(Modifier.align(Alignment.BottomEnd).padding(16.dp), contentAlignment = Alignment.BottomEnd) {
+        MovableButton(
+            spot = buttonSpot,
+            onPin = vm::pinAddButton,
+            area = { button ->
+                val bar = with(density) { bottomInset.toPx() } * barShown()
+                ButtonArea(screenSize, button, margin = with(density) { 16.dp.toPx() },
+                    bottomInset = navInset, lift = (bar - navInset).coerceAtLeast(0f))
+            },
+        ) { isHeld ->
             ExtendedFloatingActionButton(
-                onClick = { editFeeding = Feeding(timestamp = defaultTimestamp(), amountMl = 0) },
+                onClick = { if (!isHeld()) editFeeding = Feeding(timestamp = defaultTimestamp(), amountMl = 0) },
                 icon = { Icon(Icons.Filled.Add, null) },
                 text = { Text(t.addFeeding) },
                 modifier = Modifier.padding(top = 44.dp),
@@ -398,7 +428,7 @@ private fun TileCard(
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
         Column(Modifier.padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(48.dp)) {
-                Box(Modifier.size(36.dp).clip(CircleShape).background(tint.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+                Box(Modifier.popOnChange(icon.name).size(36.dp).clip(CircleShape).background(tint.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
                     Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
                 }
                 Spacer(Modifier.width(12.dp))
@@ -414,7 +444,9 @@ private fun TileCard(
 /** Round tinted pill button with an icon and a short label. */
 @Composable
 private fun ActionButton(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
-    Surface(onClick = onClick, shape = CircleShape, color = tint.copy(alpha = 0.18f)) {
+    val press = remember { MutableInteractionSource() }
+    Surface(onClick = onClick, modifier = Modifier.pressShrink(press), shape = CircleShape,
+        color = tint.copy(alpha = 0.18f), interactionSource = press) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(6.dp))
@@ -425,14 +457,17 @@ private fun ActionButton(icon: ImageVector, label: String, tint: Color, onClick:
 
 /** Tappable diaper counter: tap to log one. */
 @Composable
-private fun DiaperTile(label: String, value: Int, color: Color, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
-    Surface(onClick = onClick, modifier = modifier, shape = RoundedCornerShape(20.dp), color = color.copy(alpha = 0.12f)) {
+private fun DiaperTile(label: String, value: Int, date: LocalDate, color: Color, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
+    val press = remember { MutableInteractionSource() }
+    Surface(onClick = onClick, modifier = modifier.pressShrink(press), shape = RoundedCornerShape(20.dp),
+        color = color.copy(alpha = 0.12f), interactionSource = press) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, tint = color, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("$value", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+                Text("$value", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.popOnChange(value, date))
             }
             Icon(Icons.Filled.Add, null, tint = color)
         }

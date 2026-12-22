@@ -107,6 +107,13 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putString("custom_amounts", amounts.joinToString(",")).apply()
     }
 
+    /** Where the Add feeding button is pinned, kept on this phone. */
+    val addButtonSpot = MutableStateFlow(ButtonSpot.decode(prefs.getString("add_button_spot", null)))
+    fun pinAddButton(spot: ButtonSpot) {
+        addButtonSpot.value = spot
+        prefs.edit().putString("add_button_spot", spot.encode()).apply()
+    }
+
     /** Latest prepared bottle and when it must be thrown away. */
     data class PrepStatus(val prep: MilkPrep, val expiresAt: Long)
 
