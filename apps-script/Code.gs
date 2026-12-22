@@ -252,9 +252,9 @@ function prevDay_(iso) {
 
 /**
  * Timing log (temporary, to find what makes a save slow). Each request adds one row to the
- * hidden tab _BoSipTimings: when, what, total ms, and ms per stage. Set TIMING_LOG = false to stop.
+ * hidden tab _BoSipTimings: when, what, total ms, and ms per stage. Off by default; set TIMING_LOG = true to measure again.
  */
-var TIMING_LOG = true;
+var TIMING_LOG = false;
 const TIMING_SHEET = '_BoSipTimings';
 var timing_ = null;
 function timeStart_(action, detail) {
