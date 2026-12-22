@@ -1,0 +1,26 @@
+name: Gradle downloads
+description: Restores the saved Gradle downloads and fetches missing build plugins, retrying when a download fails.
+
+runs:
+  using: composite
+  steps:
+    # Saved again at the end of a successful job when the build files changed.
+    # The app version is in app/build.gradle.kts, so each release falls back to the newest older copy.
+    - uses: actions/cache@v4
+      with:
+        path: |
+          ~/.gradle/caches/modules-2
+          ~/.gradle/wrapper
+        key: gradle-downloads-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', '*.gradle.kts', 'app/build.gradle.kts') }}
+        restore-keys: gradle-downloads-
+
+    # Loading the project needs every build plugin. Only this step is repeated, never the tests.
+    - name: Fetch build plugins
+      shell: bash
+      run: |
+        chmod +x ./gradlew
+        for wait in 20 60 120 0; do
+          ./gradlew help --quiet && exit 0
+          [ "$wait" = 0 ] || { echo "Download failed, trying again in ${wait}s"; sleep "$wait"; }
+        done
+        exit 1

@@ -46,6 +46,9 @@ jobs:
       - name: Install Android SDK packages
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
+      - name: Restore saved build tools and libraries
+        uses: ./.github/actions/gradle-downloads
+
       - name: Run Android unit tests and build APKs
         run: |
           chmod +x ./gradlew
@@ -140,6 +143,9 @@ jobs:
 
       - name: Install Android SDK packages
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Restore saved build tools and libraries
+        uses: ./.github/actions/gradle-downloads
 
       - name: Build release APK from main
         run: |
