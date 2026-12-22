@@ -1,18 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 40 1220 1290" stroke-linecap="round" stroke-linejoin="round">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 40 1090 1290" stroke-linecap="round" stroke-linejoin="round">
   <!-- soft shadow, like the running horse -->
-  <ellipse cx="600" cy="1275" rx="470" ry="38" fill="#4A2F6B" opacity=".75"/>
+  <ellipse cx="584" cy="1275" rx="420" ry="38" fill="#4A2F6B" opacity=".75"/>
   <g stroke="#3D1420" stroke-width="30">
     <!-- body -->
     <path d="M400 850 C300 930 265 1080 290 1200 Q300 1250 360 1252 L800 1252 Q860 1250 868 1195 C885 1060 850 930 770 850 Z" fill="#AACDFA"/>
-    <!-- far arm, resting on the tummy -->
-    <path d="M345 925 C270 960 215 1020 205 1075 C225 1120 285 1125 325 1090 C360 1060 385 1030 400 1000" fill="#AACDFA"/>
-    <path d="M208 1062 C160 1070 140 1120 170 1150 C205 1180 265 1160 275 1108" fill="#FDDCC9"/>
     <!-- legs -->
     <path d="M560 1252 C470 1262 350 1262 300 1235 C245 1200 265 1105 350 1095 C430 1088 520 1120 570 1165" fill="#AACDFA"/>
     <path d="M610 1252 C700 1262 820 1262 868 1235 C925 1200 905 1105 820 1095 C740 1088 650 1120 600 1165" fill="#AACDFA"/>
     <!-- feet -->
     <path d="M540 1140 C600 1125 640 1170 630 1215 C620 1262 560 1275 520 1250 C485 1225 490 1155 540 1140 Z" fill="#FDDCC9" transform="translate(-75 0)"/>
     <path d="M540 1140 C600 1125 640 1170 630 1215 C620 1262 560 1275 520 1250 C485 1225 490 1155 540 1140 Z" fill="#FDDCC9" transform="translate(1245 0) scale(-1 1)"/>
+  </g>
+  <!-- both sleeves, in front of the tummy, reaching in to the bottle -->
+  <g fill="#AACDFA" stroke="#3D1420" stroke-width="28">
+    <path d="M395 860 C315 895 268 965 285 1030 C300 1092 400 1100 505 1062 L470 962 C446 964 428 958 416 944"/>
+    <path d="M775 860 C855 895 902 965 885 1030 C870 1092 770 1100 672 1062 L706 962 C730 964 748 958 760 944"/>
   </g>
   <!-- head -->
   <path d="M130 725 C75 660 52 600 52 530 C52 270 270 90 525 90 C740 90 905 220 952 430 C1005 450 1036 510 1036 575 C1036 720 900 830 740 855 C640 885 420 890 308 840 C275 870 215 870 175 848 C115 815 98 765 130 725 Z" fill="#FDDCC9" stroke="#3D1420" stroke-width="28" stroke-linejoin="round"/>
@@ -28,16 +30,17 @@
   <path d="M647 630 C690 625 735 605 772 588 C795 625 785 690 720 694 C680 696 655 665 647 630 Z" fill="#A8492F"/>
   <path d="M676 670 C690 625 755 615 775 650 C768 680 745 693 720 694 C700 694 685 684 676 670 Z" fill="#F5877A"/>
   <path d="M647 630 C690 625 735 605 772 588 C795 625 785 690 720 694 C680 696 655 665 647 630 Z" fill="none" stroke="#3D1420" stroke-width="24"/>
-  <!-- bottle, held up -->
-  <g transform="translate(1035 900) rotate(16)" stroke="#3D1420" stroke-width="26">
+  <!-- bottle, held in front -->
+  <g transform="translate(588 1000) rotate(6) scale(.98 .92)" stroke="#3D1420" stroke-width="26">
     <path d="M-34 -205 C-34 -235 -18 -238 -18 -262 C-18 -292 18 -292 18 -262 C18 -238 34 -235 34 -205 Z" fill="#F9C98B"/>
     <path d="M-72 -145 C-92 -120 -92 -100 -92 -70 L-92 110 Q-92 160 -42 160 L42 160 Q92 160 92 110 L92 -70 C92 -100 92 -120 72 -145 Z" fill="#EAF2FF"/>
     <path d="M-79 -45 L79 -45 L79 108 Q79 147 40 147 L-40 147 Q-79 147 -79 108 Z" fill="#FFFFFF" stroke="none"/>
     <path d="M-79 -45 L79 -45" stroke="#C5D6F2" stroke-width="12"/>
-    <path d="M44 -5 H70 M52 40 H70 M44 85 H70" stroke="#7FA9E8" stroke-width="13"/>
     <rect x="-84" y="-208" width="168" height="62" rx="24" fill="#8E7BE0"/>
   </g>
-  <!-- near arm and hand around the bottle -->
-  <path d="M700 905 C770 885 850 900 925 935 C955 975 945 1035 905 1060 C840 1065 760 1050 700 1010" fill="#AACDFA" stroke="#3D1420" stroke-width="30"/>
-  <path d="M925 935 C945 895 985 895 998 915 C1050 905 1080 950 1066 995 C1050 1045 975 1070 912 1056 C948 1030 955 975 925 935 Z" fill="#FDDCC9" stroke="#3D1420" stroke-width="28"/>
+  <!-- both hands, wrapped around the bottle -->
+  <g fill="#FDDCC9" stroke="#3D1420" stroke-width="26">
+    <path transform="translate(-28 14)" d="M486 966 C500 940 540 938 554 958 C592 954 610 985 602 1018 C594 1056 548 1078 502 1064 C478 1040 474 1000 486 966 Z"/>
+    <path d="M486 966 C500 940 540 938 554 958 C592 954 610 985 602 1018 C594 1056 548 1078 502 1064 C478 1040 474 1000 486 966 Z" transform="translate(1204 14) scale(-1 1)"/>
+  </g>
 </svg>
