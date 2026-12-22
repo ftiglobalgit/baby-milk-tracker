@@ -18,9 +18,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.res.painterResource
 import com.babytracker.milk.R
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -81,18 +78,7 @@ fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier, bottomIn
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).padding(bottom = bottomInset),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // Banner: title on the left, baby hugging the horse standing on the card's bottom edge.
-        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Column(Modifier.weight(1f).padding(start = 20.dp, top = 20.dp, bottom = 20.dp)) {
-                    Text(t.progress, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                    Text(t.progressTagline, style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Image(painterResource(R.drawable.baby_horse_hug), null,
-                    Modifier.padding(top = 8.dp, end = 12.dp).width(112.dp))
-            }
-        }
+        TitleBanner(t.progress, t.progressTagline, R.drawable.baby_horse_hug, 112.dp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
             listOf(7, 15).forEach { d ->
                 FilterChip(selected = range == d, onClick = { vm.chartDays.value = d }, label = { Text(t.days(d)) })

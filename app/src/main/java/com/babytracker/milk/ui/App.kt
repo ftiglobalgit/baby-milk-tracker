@@ -5,10 +5,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Today
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
@@ -29,13 +26,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.graphicsLayer
@@ -95,14 +88,15 @@ fun App(vm: TrackerViewModel) {
         Scaffold(
             modifier = Modifier.nestedScroll(bar),
             bottomBar = {
-                NavigationBar(
-                    Modifier.graphicsLayer { translationY = size.height * (1f - barShown.value) }
-                        .height(BAR_HEIGHT + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
-                ) {
-                    TabItem(tab == 0, { open(0) }, rememberVectorPainter(Icons.Filled.Today), t.tabDay)
-                    TabItem(tab == 1, { open(1) }, painterResource(R.drawable.ic_horse), t.tabProgress)
-                    TabItem(tab == 2, { open(2) }, rememberVectorPainter(Icons.Filled.Settings), t.tabSettings)
-                }
+                BottomTabs(
+                    listOf(
+                        BarTab(rememberVectorPainter(Icons.Filled.Today), t.tabDay),
+                        BarTab(painterResource(R.drawable.ic_horse), t.tabProgress),
+                        BarTab(rememberVectorPainter(Icons.Filled.Settings), t.tabSettings),
+                    ),
+                    selected = tab, onOpen = ::open,
+                    modifier = Modifier.graphicsLayer { translationY = size.height * (1f - barShown.value) },
+                )
             },
         ) { padding ->
             // Screens reach under the bottom bar, so nothing jumps when it slides away.
@@ -119,14 +113,6 @@ fun App(vm: TrackerViewModel) {
         AnimatedVisibility(visible = !ready, exit = fadeOut()) { Splash(t.starting) }
         }
     } }
-}
-
-/** The bottom bar has icons only, so it is lower than the standard 80 dp. */
-private val BAR_HEIGHT = 60.dp
-
-@Composable
-private fun RowScope.TabItem(selected: Boolean, onClick: () -> Unit, icon: Painter, name: String) {
-    NavigationBarItem(selected, onClick, icon = { Icon(icon, name, Modifier.popOnChange(selected)) })
 }
 
 /** Opening screen: baby hugging the horse on a night-purple sky, app name, and a loading bar. */

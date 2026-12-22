@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.babytracker.milk.R
 import com.babytracker.milk.data.KeepParser
 import com.babytracker.milk.data.UpdateChecker
 import com.babytracker.milk.data.UpdateInfo
@@ -49,7 +50,7 @@ fun SettingsScreen(vm: TrackerViewModel, modifier: Modifier = Modifier, bottomIn
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).padding(bottom = bottomInset),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text(t.settings, style = MaterialTheme.typography.headlineSmall)
+        TitleBanner(t.settings, t.settingsTagline, R.drawable.settings_mascot, 126.dp)
         LanguageCard(vm)
         SheetCard(vm)
         ImportCard(vm)
