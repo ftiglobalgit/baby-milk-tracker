@@ -25,7 +25,7 @@ interface Strings {
     val log: String; val nothingLogged: String; val addFeeding: String
     fun mlMilk(ml: Int, approx: Boolean = false): String
     val approxLabel: String; val overPeriod: String; val until: String
-    val prep: String; val preparedNow: String; val addPrep: String; val logPrep: String; val editPrep: String
+    val prep: String; val preparedNow: String; val editPrep: String
     val prepEntry: String
     fun touchedAt(t: String): String; val touchedBox: String
     val awake: String; val sleepBtn: String; val wakeBtn: String; fun asleepAgo(d: String): String; fun awakeAgo(d: String): String
@@ -37,7 +37,7 @@ interface Strings {
     val notSyncedYet: String; val syncButton: String
     // dialogs
     val editFeeding: String; val bottle: String; val breast: String; val left: String; val right: String
-    val pickSide: String; val amountMl: String; val time: String; val save: String; val cancel: String
+    val pickSide: String; val amountMl: String; val addPreset: String; val newPreset: String; val add: String; val removePreset: String; val time: String; val save: String; val cancel: String
     val delete: String; val ok: String; val logDiaper: String; val editDiaper: String
     val logSleep: String; val editSleep: String; val start: String; val end: String; val stillAsleep: String
     // progress
@@ -83,8 +83,8 @@ object En : Strings {
     override val addFeeding = "Add feeding"
     override fun mlMilk(ml: Int, approx: Boolean) = (if (approx) "about " else "") + "$ml ml milk"
     override val approxLabel = "About (not exact)"; override val overPeriod = "Over a period"; override val until = "Until"
-    override val prep = "Milk prepared"; override val preparedNow = "Just made"; override val addPrep = "+ Add time"
-    override val logPrep = "Log milk prep"; override val editPrep = "Edit milk prep"; override val prepEntry = "Milk prepared"
+    override val prep = "Milk prepared"; override val preparedNow = "Just made"
+    override val editPrep = "Edit milk prep"; override val prepEntry = "Milk prepared"
     override fun touchedAt(t: String) = "Baby started drinking ($t)"
     override val touchedBox = "Baby started drinking"
     override val awake = "Awake"; override val sleepBtn = "Sleep"; override val wakeBtn = "Awake"
@@ -105,6 +105,7 @@ object En : Strings {
     override val notSyncedYet = "Not synced yet"; override val syncButton = "Sync"
     override val editFeeding = "Edit feeding"; override val bottle = "Bottle"; override val breast = "Breast"
     override val left = "Left"; override val right = "Right"; override val pickSide = "Tick left and/or right"
+    override val addPreset = "Preset"; override val newPreset = "New preset (ml)"; override val add = "Add"; override val removePreset = "Remove preset"
     override val amountMl = "Amount (ml)"; override val time = "Time"; override val save = "Save"
     override val cancel = "Cancel"; override val delete = "Delete"; override val ok = "OK"
     override val logDiaper = "Log diaper"; override val editDiaper = "Edit diaper"
@@ -173,8 +174,8 @@ object Vi : Strings {
     override val addFeeding = "Thêm cữ ăn"
     override fun mlMilk(ml: Int, approx: Boolean) = (if (approx) "khoảng " else "") + "$ml ml sữa"
     override val approxLabel = "Khoảng (không chính xác)"; override val overPeriod = "Trong một khoảng thời gian"; override val until = "Đến"
-    override val prep = "Pha sữa"; override val preparedNow = "Vừa pha"; override val addPrep = "+ Thêm giờ pha"
-    override val logPrep = "Ghi giờ pha sữa"; override val editPrep = "Sửa giờ pha sữa"; override val prepEntry = "Pha sữa"
+    override val prep = "Pha sữa"; override val preparedNow = "Vừa pha"
+    override val editPrep = "Sửa giờ pha sữa"; override val prepEntry = "Pha sữa"
     override fun touchedAt(t: String) = "Bé đã uống dở ($t)"
     override val touchedBox = "Bé đã uống dở"
     override val awake = "Dậy"; override val sleepBtn = "Ngủ"; override val wakeBtn = "Dậy"
@@ -195,6 +196,7 @@ object Vi : Strings {
     override val notSyncedYet = "Chưa đồng bộ"; override val syncButton = "Đồng bộ"
     override val editFeeding = "Sửa cữ ăn"; override val bottle = "Bình"; override val breast = "Ti mẹ"
     override val left = "Trái"; override val right = "Phải"; override val pickSide = "Chọn bên trái và/hoặc phải"
+    override val addPreset = "Mức khác"; override val newPreset = "Mức mới (ml)"; override val add = "Thêm"; override val removePreset = "Xóa mức"
     override val amountMl = "Lượng (ml)"; override val time = "Giờ"; override val save = "Lưu"
     override val cancel = "Hủy"; override val delete = "Xóa"; override val ok = "OK"
     override val logDiaper = "Ghi bỉm"; override val editDiaper = "Sửa bỉm"
