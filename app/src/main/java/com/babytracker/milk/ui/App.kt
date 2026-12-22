@@ -16,9 +16,6 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
@@ -27,15 +24,20 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
@@ -74,9 +76,13 @@ fun App(vm: TrackerViewModel) {
     val lang by vm.lang.collectAsStateWithLifecycle()
     val t = stringsFor(lang)
     MaterialTheme(colorScheme = colors) { CompositionLocalProvider(LocalStrings provides t) {
-        var tab by rememberSaveable { mutableIntStateOf(0) }
+        // Swipe sideways or tap an icon to change tab.
+        val pager = rememberPagerState { 3 }
+        val tab = pager.targetPage
+        val scope = rememberCoroutineScope()
+        fun open(page: Int) { scope.launch { pager.animateScrollToPage(page, animationSpec = tween(SLIDE_MS)) } }
         val shared by vm.sharedText.collectAsStateWithLifecycle()
-        LaunchedEffect(shared) { if (shared != null) tab = 2 }
+        LaunchedEffect(shared) { if (shared != null) pager.scrollToPage(2) }
 
         val ready by vm.ready.collectAsStateWithLifecycle()
         val density = LocalDensity.current
@@ -89,35 +95,21 @@ fun App(vm: TrackerViewModel) {
         Scaffold(
             modifier = Modifier.nestedScroll(bar),
             bottomBar = {
-                NavigationBar(Modifier.graphicsLayer { translationY = size.height * (1f - barShown.value) }) {
-                    NavigationBarItem(
-                        selected = tab == 0, onClick = { tab = 0 },
-                        icon = { Icon(Icons.Filled.Today, null, Modifier.popOnChange(tab == 0)) }, label = { Text(t.tabDay) },
-                    )
-                    NavigationBarItem(
-                        selected = tab == 1, onClick = { tab = 1 },
-                        icon = { Icon(painterResource(R.drawable.ic_horse), null, Modifier.popOnChange(tab == 1)) }, label = { Text(t.tabProgress) },
-                    )
-                    NavigationBarItem(
-                        selected = tab == 2, onClick = { tab = 2 },
-                        icon = { Icon(Icons.Filled.Settings, null, Modifier.popOnChange(tab == 2)) }, label = { Text(t.tabSettings) },
-                    )
+                NavigationBar(
+                    Modifier.graphicsLayer { translationY = size.height * (1f - barShown.value) }
+                        .height(BAR_HEIGHT + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
+                ) {
+                    TabItem(tab == 0, { open(0) }, rememberVectorPainter(Icons.Filled.Today), t.tabDay)
+                    TabItem(tab == 1, { open(1) }, painterResource(R.drawable.ic_horse), t.tabProgress)
+                    TabItem(tab == 2, { open(2) }, rememberVectorPainter(Icons.Filled.Settings), t.tabSettings)
                 }
             },
         ) { padding ->
             // Screens reach under the bottom bar, so nothing jumps when it slides away.
             val m = Modifier.padding(top = padding.calculateTopPadding())
             val barHeight = padding.calculateBottomPadding()
-            AnimatedContent(
-                targetState = tab,
-                transitionSpec = {
-                    val dir = if (targetState > initialState) 1 else -1
-                    (slideInHorizontally(tween(SLIDE_MS)) { dir * it / 8 } + fadeIn(tween(SLIDE_MS))) togetherWith
-                        (slideOutHorizontally(tween(SLIDE_MS)) { -dir * it / 8 } + fadeOut(tween(SLIDE_MS / 2)))
-                },
-                label = "tab",
-            ) { shown ->
-                when (shown) {
+            HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
+                when (page) {
                     0 -> DayScreen(vm, m, barHeight) { barShown.value }
                     1 -> ProgressScreen(vm, m, barHeight)
                     else -> SettingsScreen(vm, m, barHeight)
@@ -127,6 +119,14 @@ fun App(vm: TrackerViewModel) {
         AnimatedVisibility(visible = !ready, exit = fadeOut()) { Splash(t.starting) }
         }
     } }
+}
+
+/** The bottom bar has icons only, so it is lower than the standard 80 dp. */
+private val BAR_HEIGHT = 60.dp
+
+@Composable
+private fun RowScope.TabItem(selected: Boolean, onClick: () -> Unit, icon: Painter, name: String) {
+    NavigationBarItem(selected, onClick, icon = { Icon(icon, name, Modifier.popOnChange(selected)) })
 }
 
 /** Opening screen: baby hugging the horse on a night-purple sky, app name, and a loading bar. */
