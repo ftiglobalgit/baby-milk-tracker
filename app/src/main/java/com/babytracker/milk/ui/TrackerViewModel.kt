@@ -96,6 +96,17 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
     )
     fun setLang(l: Lang) { lang.value = l; prefs.edit().putString("lang", l.name).apply() }
 
+    /** The user's own quick amounts (ml) in the feeding dialog, kept on this phone. */
+    val customAmounts = MutableStateFlow(
+        prefs.getString("custom_amounts", null).orEmpty().split(',').mapNotNull { it.toIntOrNull() }
+    )
+    fun addCustomAmount(ml: Int) = setCustomAmounts((customAmounts.value + ml).distinct())
+    fun removeCustomAmount(ml: Int) = setCustomAmounts(customAmounts.value - ml)
+    private fun setCustomAmounts(amounts: List<Int>) {
+        customAmounts.value = amounts
+        prefs.edit().putString("custom_amounts", amounts.joinToString(",")).apply()
+    }
+
     /** Latest prepared bottle and when it must be thrown away. */
     data class PrepStatus(val prep: MilkPrep, val expiresAt: Long)
 

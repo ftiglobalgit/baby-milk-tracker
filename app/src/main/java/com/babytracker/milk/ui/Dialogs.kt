@@ -1,17 +1,26 @@
 package com.babytracker.milk.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -40,10 +49,13 @@ import java.time.ZoneId
 
 private val quickAmounts = listOf(30, 60, 90, 120, 150, 180)
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun FeedingDialog(
     initial: Feeding,
+    customAmounts: List<Int>,
+    onAddAmount: (Int) -> Unit,
+    onRemoveAmount: (Int) -> Unit,
     onDismiss: () -> Unit,
     onSave: (Feeding) -> Unit,
     onDelete: (() -> Unit)?,
@@ -57,6 +69,9 @@ fun FeedingDialog(
     var end by remember { mutableLongStateOf(initial.endTime ?: (initial.timestamp + 30 * 60_000)) }
     var left by remember { mutableStateOf(initial.side == BreastSide.LEFT || initial.side == BreastSide.BOTH) }
     var right by remember { mutableStateOf(initial.side == BreastSide.RIGHT || initial.side == BreastSide.BOTH) }
+    var addingPreset by remember { mutableStateOf(false) }
+    var presetText by remember { mutableStateOf("") }
+    val preset = presetText.toIntOrNull()?.takeIf { it in 1..2000 }
     val amount = amountText.toIntOrNull()
     // New breastfeeds need a side; old ones (imported without side) may stay without.
     val sideOk = left || right || (initial.id != 0L && initial.breast && initial.side == null)
@@ -66,7 +81,7 @@ fun FeedingDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial.id == 0L) t.addFeeding else t.editFeeding) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = !breast, onClick = { breast = false }, label = { Text(t.bottle) })
                     FilterChip(selected = breast, onClick = { breast = true }, label = { Text(t.breast) })
@@ -91,8 +106,38 @@ fun FeedingDialog(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        quickAmounts.forEach { a ->
-                            AssistChip(onClick = { amountText = a.toString() }, label = { Text("$a") })
+                        (quickAmounts + customAmounts).distinct().sorted().forEach { a ->
+                            if (a in quickAmounts) {
+                                AssistChip(onClick = { amountText = a.toString() }, label = { Text("$a") })
+                            } else {
+                                InputChip(selected = false, onClick = { amountText = a.toString() }, label = { Text("$a") },
+                                    trailingIcon = {
+                                        Icon(Icons.Filled.Close, "${t.removePreset} $a",
+                                            Modifier.size(18.dp).clickable { onRemoveAmount(a) })
+                                    })
+                            }
+                        }
+                        AssistChip(onClick = { addingPreset = !addingPreset }, label = { Text(t.addPreset) },
+                            leadingIcon = { Icon(Icons.Filled.Add, null, Modifier.size(18.dp)) })
+                    }
+                    if (addingPreset) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = presetText,
+                                onValueChange = { v -> presetText = v.filter { it.isDigit() }.take(4) },
+                                label = { Text(t.newPreset) },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                isError = presetText.isNotEmpty() && preset == null,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(enabled = preset != null, onClick = {
+                                preset?.let { ml ->
+                                    if (ml !in quickAmounts) onAddAmount(ml)
+                                    amountText = ml.toString()
+                                }
+                                presetText = ""; addingPreset = false
+                            }) { Text(t.add) }
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -217,7 +262,7 @@ fun PrepDialog(
     var timestamp by remember { mutableLongStateOf(initial.timestamp) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial.id == 0L) t.logPrep else t.editPrep) },
+        title = { Text(t.editPrep) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 TimeField(t.time, timestamp) { timestamp = it }

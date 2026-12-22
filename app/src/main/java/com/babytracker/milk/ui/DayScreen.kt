@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.filled.Grain
 import androidx.compose.material.icons.filled.WaterDrop
-import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
@@ -104,6 +103,7 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
     val ongoing by vm.ongoingSleep.collectAsStateWithLifecycle()
     val lastSleep by vm.lastSleep.collectAsStateWithLifecycle()
     val prepStatus by vm.prepStatus.collectAsStateWithLifecycle()
+    val customAmounts by vm.customAmounts.collectAsStateWithLifecycle()
     val isToday = day.date == LocalDate.now()
     val zone = ZoneId.systemDefault()
     val dayFmt = remember(t) { DateTimeFormatter.ofPattern("EEE, d MMM yyyy", t.locale) }
@@ -155,7 +155,9 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
             }
             item {
                 Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) { Box {
-                    // Happy horse on the right of the total.
+                    // Baby with a bottle on the left of the total, happy horse on the right.
+                    Image(painterResource(R.drawable.baby_bottle), null,
+                        Modifier.align(Alignment.CenterStart).padding(start = 14.dp).width(72.dp))
                     Image(painterResource(R.drawable.horse_running), null,
                         Modifier.align(Alignment.CenterEnd).padding(end = 10.dp).width(80.dp))
                     Column(Modifier.padding(20.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -172,11 +174,7 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
                 var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
                 LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
                 val ps = prepStatus?.takeIf { now - it.expiresAt < 6 * 60 * 60_000L }
-                TileCard(Icons.Filled.Blender, PrepColor, t.prep, trailing = {
-                    IconButton(onClick = { editPrep = MilkPrep(timestamp = defaultTimestamp()) }) {
-                        Icon(Icons.Outlined.Schedule, t.addPrep, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }) {
+                TileCard(Icons.Filled.Blender, PrepColor, t.prep) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             if (ps == null) {
@@ -338,6 +336,9 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
     editFeeding?.let { f ->
         FeedingDialog(
             initial = f,
+            customAmounts = customAmounts,
+            onAddAmount = vm::addCustomAmount,
+            onRemoveAmount = vm::removeCustomAmount,
             onDismiss = { editFeeding = null },
             onSave = { vm.saveFeeding(it); editFeeding = null },
             onDelete = if (f.id != 0L) ({ vm.deleteFeeding(f); editFeeding = null }) else null,
@@ -356,7 +357,7 @@ fun DayScreen(vm: TrackerViewModel, modifier: Modifier = Modifier) {
             initial = p,
             onDismiss = { editPrep = null },
             onSave = { vm.savePrep(it); editPrep = null },
-            onDelete = if (p.id != 0L) ({ vm.deletePrep(p); editPrep = null }) else null,
+            onDelete = { vm.deletePrep(p); editPrep = null },
         )
     }
     editWake?.let { s ->

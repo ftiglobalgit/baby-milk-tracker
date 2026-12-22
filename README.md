@@ -4,7 +4,7 @@ A simple, offline Android app for parents to track how much milk a baby drinks e
 
 ## Features
 
-- **Log feedings**: time + amount in ml (quick buttons for 30, 60, 90, 120, 150, 180 ml). Tap an entry to edit or delete it.
+- **Log feedings**: time + amount in ml (quick buttons for 30, 60, 90, 120, 150, 180 ml, plus your own presets). Tap an entry to edit or delete it.
 - **Daily total**: each day runs from 00:00 to 24:00 (phone's local time). Browse previous days with the arrows.
 - **Breastfeeding**: log "ti mẹ" feedings with left / right side (old imported entries may have no side).
 - **Sleep log**: "Fell asleep" / "Woke up" buttons or start and end times; daily sleep hours (split at midnight).
