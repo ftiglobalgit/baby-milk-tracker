@@ -951,7 +951,7 @@ const PAGE_HTML = String.raw`<!DOCTYPE html>
   .dtile b { font-size:26px; font-weight:600; line-height:1.2; }
   .milkcard { position:relative; }
   .milkcard .horse { position:absolute; right:10px; top:50%; transform:translateY(-50%); width:80px; pointer-events:none; }
-  .milkcard .baby { position:absolute; left:14px; top:50%; transform:translateY(-50%); width:68px; pointer-events:none; }
+  .milkcard .baby { position:absolute; left:24px; top:50%; transform:translateY(-50%); width:51px; pointer-events:none; }
   .chip.add { color:var(--p); border-style:dashed; font-weight:600; }
   .chip .x { margin:-8px -12px -8px 0; padding:8px 12px 8px 8px; color:var(--mute); }
   #fNewBox { display:flex; gap:8px; margin-top:8px; }
@@ -1038,7 +1038,7 @@ const PAGE_HTML = String.raw`<!DOCTYPE html>
 <div id="modal" class="modal hidden"><div class="sheet" id="sheet"></div></div>
 
 <script>
-var WEB_VERSION = '4.0.17';
+var WEB_VERSION = '4.0.18';
 var PAGE_SRC = '__PAGE_SRC__'; // where the server got this page: GitHub or built-in (reason)
 var NEEDS_API = 6; // daily summary reads and revision-aware chart cache
 var EXEC_URL = '__EXEC_URL__'; // filled in by the script when the page is served
