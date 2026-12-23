@@ -12,6 +12,15 @@ interface FeedingDao {
     @Query("SELECT * FROM feedings WHERE deleted = 0 AND timestamp >= :from AND timestamp < :to ORDER BY timestamp DESC")
     fun between(from: Long, to: Long): Flow<List<Feeding>>
 
+    @Query("SELECT * FROM feedings WHERE deleted = 0 ORDER BY timestamp DESC LIMIT 1")
+    fun latest(): Flow<Feeding?>
+
+    @Query("SELECT * FROM feedings WHERE deleted = 0 AND breast = 0 AND amountMl > 0 ORDER BY timestamp DESC LIMIT 1")
+    fun latestBottle(): Flow<Feeding?>
+
+    @Query("SELECT * FROM feedings WHERE uid = :uid")
+    suspend fun byUid(uid: String): Feeding?
+
     @Query("SELECT * FROM feedings")
     suspend fun all(): List<Feeding>
 
@@ -35,6 +44,9 @@ interface FeedingDao {
 interface DiaperDao {
     @Query("SELECT * FROM diapers WHERE deleted = 0 AND timestamp >= :from AND timestamp < :to ORDER BY timestamp DESC")
     fun between(from: Long, to: Long): Flow<List<Diaper>>
+
+    @Query("SELECT * FROM diapers WHERE uid = :uid")
+    suspend fun byUid(uid: String): Diaper?
 
     @Query("SELECT * FROM diapers")
     suspend fun all(): List<Diaper>
@@ -67,6 +79,9 @@ interface SleepDao {
     @Query("SELECT * FROM sleeps WHERE deleted = 0 ORDER BY start DESC LIMIT 1")
     fun latest(): Flow<Sleep?>
 
+    @Query("SELECT * FROM sleeps WHERE uid = :uid")
+    suspend fun byUid(uid: String): Sleep?
+
     @Query("SELECT * FROM sleeps")
     suspend fun all(): List<Sleep>
 
@@ -93,6 +108,9 @@ interface PrepDao {
 
     @Query("SELECT * FROM preps WHERE deleted = 0 ORDER BY timestamp DESC LIMIT 1")
     fun latest(): Flow<MilkPrep?>
+
+    @Query("SELECT * FROM preps WHERE uid = :uid")
+    suspend fun byUid(uid: String): MilkPrep?
 
     @Query("SELECT * FROM preps")
     suspend fun all(): List<MilkPrep>

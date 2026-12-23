@@ -3,6 +3,8 @@ package com.babytracker.milk.data
 import android.content.Context
 import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -172,6 +174,9 @@ class SyncSettings(context: Context) {
 
 data class ChartData(val daily: List<DayStat>, val monthly: List<DayStat>)
 
+/** A last sync in the future (the phone's clock was changed) counts as stale. */
+fun isStale(lastSync: Long, now: Long, maxAgeMs: Long): Boolean = now - lastSync !in 0..maxAgeMs
+
 class SyncException(message: String) : Exception(message)
 
 /**
@@ -225,7 +230,20 @@ class SheetSync(private val db: AppDatabase, private val settings: SyncSettings)
         return ChartData(daily, monthly)
     }
 
-    suspend fun sync(date: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): Int = withContext(Dispatchers.IO) {
+    companion object {
+        /** One request at a time: the front screen, the back screen and the background job all sync. */
+        private val oneAtATime = Mutex()
+    }
+
+    suspend fun sync(date: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): Int =
+        oneAtATime.withLock { syncLocked(date, zone) }
+
+    /** Syncs [date] only when nothing on this phone has synced in the last [maxAgeMs]. */
+    suspend fun syncIfStale(maxAgeMs: Long, date: LocalDate, zone: ZoneId) = oneAtATime.withLock {
+        if (isStale(settings.lastSync, System.currentTimeMillis(), maxAgeMs)) syncLocked(date, zone)
+    }
+
+    private suspend fun syncLocked(date: LocalDate, zone: ZoneId): Int = withContext(Dispatchers.IO) {
         if (!settings.configured) throw SyncException("Google Sheet is not set up")
         val fDao = db.feedingDao(); val dDao = db.diaperDao(); val sDao = db.sleepDao(); val pDao = db.prepDao()
         fun dateOf(ts: Long) = ts.toLocalDate(zone)

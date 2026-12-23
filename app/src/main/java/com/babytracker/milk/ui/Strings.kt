@@ -60,6 +60,18 @@ interface Strings {
     val about: String; fun version(name: String, code: Long): String; val aboutText: String
     val checkUpdate: String; val checking: String; val upToDate: String
     fun updateAvailable(name: String): String; val download: String; fun checkFailed(e: String): String
+    // back screen (Xiaomi 17 / 18 Pro)
+    val backScreen: String; val backScreenInfo: String; val backScreenSwitch: String; val backScreenFailed: String
+    val rearLastFeed: String; fun rearAgo(d: String): String; val rearNoFeed: String
+    val rearFeed: String; val rearPrep: String; fun rearLeft(d: String): String; val rearExpired: String; val rearNoPrep: String
+    val rearAsleep: String; val rearAwake: String; val rearNoSleep: String
+    fun rearDiaperCount(pee: Int, poop: Int): String
+    fun rearToday(ml: Int, feeds: Int): String; fun rearFlipped(asleep: Boolean, t: String): String
+    fun rearFeedNote(t: String, lastMl: Int?): String; val rearOneTap: String
+    fun rearMadeAt(made: String, until: String): String; val rearTouched: String
+    val rearTouchHint: String; fun rearTouchedNote(t: String): String
+    fun rearSavedAt(t: String): String; val undo: String; val done: String; val rearGoesHome: String
+    val rearBack: String; val rearLess: String; val rearMore: String; val rearSwap: String
 }
 
 /** "2h30" / "45m" */
@@ -159,6 +171,26 @@ object En : Strings {
     override fun updateAvailable(name: String) = "Version $name is available."
     override val download = "Download"
     override fun checkFailed(e: String) = "Could not check: $e"
+    override val backScreen = "Back screen"
+    override val backScreenInfo = "Log feedings, diapers, sleep and prepared milk on the screen next to the cameras. It stays there while the phone is locked. If it disappears, for example after a restart, open BoSip to bring it back."
+    override val backScreenSwitch = "Show on back screen"
+    override val backScreenFailed = "The phone did not allow BoSip on the back screen."
+    override val rearLastFeed = "Last feeding"; override fun rearAgo(d: String) = "$d ago"; override val rearNoFeed = "None yet"
+    override val rearFeed = "Feeding"; override val rearPrep = "Bottle"; override fun rearLeft(d: String) = "$d left"
+    override val rearExpired = "Expired"; override val rearNoPrep = "None made"
+    override val rearAsleep = "Asleep"; override val rearAwake = "Awake"; override val rearNoSleep = "Not logged"
+    override fun rearDiaperCount(pee: Int, poop: Int) = "$pee pee · $poop poop"
+    override fun rearToday(ml: Int, feeds: Int) = "Today $ml ml · $feeds feeding" + if (feeds == 1) "" else "s"
+    override fun rearFlipped(asleep: Boolean, t: String) = (if (asleep) "Asleep" else "Awake") + " $t · tap again to undo"
+    override fun rearFeedNote(t: String, lastMl: Int?) = "Logs at $t" + (lastMl?.let { " · last $it ml" } ?: "")
+    override val rearOneTap = "One tap to log"
+    override fun rearMadeAt(made: String, until: String) = "Made $made · use by $until"
+    override val rearTouched = "Drinking"; override val rearTouchHint = "Tick once baby has started drinking"
+    override fun rearTouchedNote(t: String) = "Started $t · good 1h after making"
+    override fun rearSavedAt(t: String) = "Saved at $t"; override val undo = "Undo"; override val done = "Done"
+    override val rearGoesHome = "Goes back in 5 seconds"
+    override val rearBack = "Back"; override val rearLess = "10 ml less"; override val rearMore = "10 ml more"
+    override val rearSwap = "Swap the horse and the baby"
 }
 
 object Vi : Strings {
@@ -253,6 +285,26 @@ object Vi : Strings {
     override fun updateAvailable(name: String) = "Đã có phiên bản $name."
     override val download = "Tải về"
     override fun checkFailed(e: String) = "Không kiểm tra được: $e"
+    override val backScreen = "Màn hình sau"
+    override val backScreenInfo = "Ghi cữ ăn, bỉm, giấc ngủ và pha sữa ngay trên màn hình cạnh camera. Màn hình này vẫn ở đó khi khóa máy. Nếu bị mất, ví dụ sau khi khởi động lại, hãy mở BoSip để hiện lại."
+    override val backScreenSwitch = "Hiện trên màn hình sau"
+    override val backScreenFailed = "Máy không cho BoSip hiện trên màn hình sau."
+    override val rearLastFeed = "Cữ gần nhất"; override fun rearAgo(d: String) = "$d trước"; override val rearNoFeed = "Chưa có"
+    override val rearFeed = "Cữ ăn"; override val rearPrep = "Pha sữa"; override fun rearLeft(d: String) = "còn $d"
+    override val rearExpired = "Hết hạn"; override val rearNoPrep = "Chưa pha"
+    override val rearAsleep = "Đang ngủ"; override val rearAwake = "Đã dậy"; override val rearNoSleep = "Chưa ghi"
+    override fun rearDiaperCount(pee: Int, poop: Int) = "$pee tè · $poop ị"
+    override fun rearToday(ml: Int, feeds: Int) = "Hôm nay $ml ml · $feeds cữ"
+    override fun rearFlipped(asleep: Boolean, t: String) = (if (asleep) "Bé ngủ" else "Bé dậy") + " $t · chạm lại để hủy"
+    override fun rearFeedNote(t: String, lastMl: Int?) = "Ghi lúc $t" + (lastMl?.let { " · cữ trước $it ml" } ?: "")
+    override val rearOneTap = "Chạm một lần để ghi"
+    override fun rearMadeAt(made: String, until: String) = "Pha $made · dùng đến $until"
+    override val rearTouched = "Bé uống dở"; override val rearTouchHint = "Bật “Bé uống dở” khi bé đã bú"
+    override fun rearTouchedNote(t: String) = "Uống dở lúc $t · dùng 1h từ lúc pha"
+    override fun rearSavedAt(t: String) = "Đã lưu lúc $t"; override val undo = "Hoàn tác"; override val done = "Xong"
+    override val rearGoesHome = "Tự về màn chính sau 5 giây"
+    override val rearBack = "Về màn chính"; override val rearLess = "Bớt 10 ml"; override val rearMore = "Thêm 10 ml"
+    override val rearSwap = "Đổi hình ngựa và em bé"
 }
 
 fun stringsFor(lang: Lang): Strings = if (lang == Lang.VI) Vi else En
