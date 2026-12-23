@@ -96,6 +96,12 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
     )
     fun setLang(l: Lang) { lang.value = l; prefs.edit().putString("lang", l.name).apply() }
 
+    /** Null until the user picks one: the app then follows the phone's own light or dark setting. */
+    val theme = MutableStateFlow(
+        prefs.getString("theme", null)?.let { runCatching { ThemeChoice.valueOf(it) }.getOrNull() }
+    )
+    fun setTheme(choice: ThemeChoice) { theme.value = choice; prefs.edit().putString("theme", choice.name).apply() }
+
     /** The user's own quick amounts (ml) in the feeding dialog, kept on this phone. */
     val customAmounts = MutableStateFlow(
         prefs.getString("custom_amounts", null).orEmpty().split(',').mapNotNull { it.toIntOrNull() }
