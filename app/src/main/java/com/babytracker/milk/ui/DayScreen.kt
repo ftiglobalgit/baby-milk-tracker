@@ -101,8 +101,6 @@ private data class PrepEntry(val p: MilkPrep) : Entry { override val timestamp g
 fun formatTime(ts: Long): String =
     Instant.ofEpochMilli(ts).atZone(ZoneId.systemDefault()).format(timeFmt)
 
-val SleepColor = Color(0xFF7E57C2)
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DayScreen(
@@ -414,9 +412,6 @@ fun defaultTimeFor(date: LocalDate): Long {
     return if (date == LocalDate.now()) System.currentTimeMillis()
     else date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
 }
-
-val PrepColor = Color(0xFF26A69A)
-val AwakeColor = Color(0xFFF2B630)
 
 /** Card with a round tinted icon badge and a title, used for prep, sleep and diapers. */
 @Composable

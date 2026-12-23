@@ -1,6 +1,5 @@
 package com.babytracker.milk.ui
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
@@ -8,8 +7,6 @@ import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,22 +50,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.babytracker.milk.R
 
-val PeeColor = Color(0xFFE0A800)
-val PoopColor = Color(0xFF8D6E63)
-
 @Composable
 fun App(vm: TrackerViewModel) {
-    val colors = if (isSystemInDarkTheme()) {
-        darkColorScheme(primary = Color(0xFF9EC2FF), secondary = Color(0xFFFFB4A1))
-    } else {
-        lightColorScheme(primary = Color(0xFF3A6FC4), secondary = Color(0xFFD9694E))
-    }
     // Pull the latest data from the Sheet every time the app comes to the front.
     LifecycleEventEffect(Lifecycle.Event.ON_START) { vm.syncNow() }
 
     val lang by vm.lang.collectAsStateWithLifecycle()
     val t = stringsFor(lang)
-    MaterialTheme(colorScheme = colors) { CompositionLocalProvider(LocalStrings provides t) {
+    val theme by vm.theme.collectAsStateWithLifecycle()
+    BoSipTheme(theme) { CompositionLocalProvider(LocalStrings provides t) {
         // Swipe sideways or tap an icon to change tab.
         val pager = rememberPagerState { 3 }
         val tab = pager.targetPage

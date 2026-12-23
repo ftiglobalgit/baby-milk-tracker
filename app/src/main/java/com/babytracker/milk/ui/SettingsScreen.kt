@@ -1,7 +1,10 @@
 package com.babytracker.milk.ui
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -52,6 +55,7 @@ fun SettingsScreen(vm: TrackerViewModel, modifier: Modifier = Modifier, bottomIn
     ) {
         TitleBanner(t.settings, t.settingsTagline, R.drawable.settings_mascot, 126.dp)
         LanguageCard(vm)
+        ThemeCard(vm)
         SheetCard(vm)
         ImportCard(vm)
         AboutCard()
@@ -70,6 +74,26 @@ private fun LanguageCard(vm: TrackerViewModel) {
                     FilterChip(selected = lang == l, onClick = { vm.setLang(l) }, label = { Text(l.label) })
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ThemeCard(vm: TrackerViewModel) {
+    val t = LocalStrings.current
+    val saved by vm.theme.collectAsStateWithLifecycle()
+    val current = saved ?: if (isSystemInDarkTheme()) ThemeChoice.DARK else ThemeChoice.LIGHT
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(t.theme, style = MaterialTheme.typography.titleMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ThemeChoice.entries.forEach { c ->
+                    FilterChip(selected = current == c, onClick = { vm.setTheme(c) }, label = { Text(t.themeName(c)) })
+                }
+            }
+            if (current == ThemeChoice.NIGHT) Text(t.themeNightNote, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
