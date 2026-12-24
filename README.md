@@ -18,7 +18,6 @@ A simple, offline Android app for parents to track how much milk a baby drinks e
 - **iPhone / web version**: opening the Sheet's web app URL in Safari gives the same tracker (Add to Home Screen). Source: `apps-script/page.html`, embedded into `Code.gs` with `python3 tools/embed_page.py`.
 - **Import from Google Keep**: send a Keep note to the app (or paste it) to import old entries like `2h40 20ml + bỉm tè`.
 - **Progress charts**: ml per day for the last 7 or 14 days or the current month, with the average line, and a pee/poop chart per day; monthly averages for 3 months, 1 year or 2 years.
-- **Back screen** (Xiaomi 17 / 18 Pro): with "Show on back screen" on in Settings, log feedings, diapers, sleep and prepared milk on the screen next to the cameras, also while the phone is locked. It relies on undocumented HyperOS behavior and has not been tested on a real phone yet.
 - **Offline-first**: all data is stored on the phone (Room / SQLite) and works without internet; sync catches up when online.
 
 ## Tech
@@ -54,7 +53,6 @@ Builds are signed with the key in `keystore/` so a new APK installs over the old
 app/src/main/java/com/babytracker/milk/
   data/       Room entities, DAOs, database, daily aggregation (00:00 to 24:00),
               Keep note parser, Google Sheet sync
-  rear/       the back screen: placing it, its pages and its ViewModel
   ui/         Compose screens: Day view, Progress charts, dialogs, ViewModel
 apps-script/Code.gs     script to paste into the Google Sheet (see docs/google-sheet-setup.md)
 apps-script/page.html   iPhone / web page, embedded into Code.gs by tools/embed_page.py

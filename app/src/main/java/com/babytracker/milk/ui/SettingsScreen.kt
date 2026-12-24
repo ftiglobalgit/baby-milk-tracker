@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -19,7 +18,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,11 +26,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -42,7 +38,6 @@ import com.babytracker.milk.R
 import com.babytracker.milk.data.KeepParser
 import com.babytracker.milk.data.UpdateChecker
 import com.babytracker.milk.data.UpdateInfo
-import com.babytracker.milk.rear.RearScreen
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -54,7 +49,6 @@ private const val SETUP_URL = "https://github.com/ftiglobalgit/baby-milk-tracker
 @Composable
 fun SettingsScreen(vm: TrackerViewModel, modifier: Modifier = Modifier, bottomInset: Dp = 0.dp) {
     val t = LocalStrings.current
-    val context = LocalContext.current
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).padding(bottom = bottomInset),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -62,7 +56,6 @@ fun SettingsScreen(vm: TrackerViewModel, modifier: Modifier = Modifier, bottomIn
         TitleBanner(t.settings, t.settingsTagline, R.drawable.settings_mascot, 126.dp)
         LanguageCard(vm)
         ThemeCard(vm)
-        if (remember { RearScreen.available(context) }) BackScreenCard()
         SheetCard(vm)
         ImportCard(vm)
         AboutCard()
@@ -101,32 +94,6 @@ private fun ThemeCard(vm: TrackerViewModel) {
             }
             if (current == ThemeChoice.NIGHT) Text(t.themeNightNote, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-/** Only on phones with a back screen big enough for BoSip. */
-@Composable
-private fun BackScreenCard() {
-    val t = LocalStrings.current
-    val context = LocalContext.current
-    val on by RearScreen.enabled(context).collectAsStateWithLifecycle()
-    var failed by remember { mutableStateOf(false) }
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(t.backScreen, style = MaterialTheme.typography.titleMedium)
-            Text(t.backScreenInfo, style = MaterialTheme.typography.bodyMedium)
-            Row(
-                Modifier.fillMaxWidth().toggleable(on, role = Role.Switch) { turnOn ->
-                    failed = !RearScreen.setEnabled(context, turnOn)
-                },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(t.backScreenSwitch, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                Switch(checked = on, onCheckedChange = null)
-            }
-            if (failed) Text(t.backScreenFailed, color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall)
         }
     }
 }
