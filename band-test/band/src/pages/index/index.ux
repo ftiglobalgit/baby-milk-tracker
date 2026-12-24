@@ -1,0 +1,58 @@
+<template>
+  <div class="page">
+    <text class="link">{{link}}</text>
+    <div class="milk" onclick="sendMilk"><text class="ml">120 ml</text></div>
+    <text class="result">{{result}}</text>
+    <div class="check" onclick="check"><text class="checkText">Check link</text></div>
+  </div>
+</template>
+
+<script>
+import interconnect from '@system.interconnect'
+
+export default {
+  private: { link: 'Connecting', result: 'Tap to send' },
+
+  onInit() {
+    this.seq = 0
+    this.conn = interconnect.instance()
+    this.conn.onopen = () => { this.link = 'Linked' }
+    this.conn.onclose = () => { this.link = 'Not linked' }
+    this.conn.onerror = (e) => { this.link = 'Error ' + (e && e.code) }
+    // The phone answers "got N" with the number of the tap it received.
+    this.conn.onmessage = (m) => {
+      if (String(m && m.data).indexOf('got ' + this.seq) >= 0) this.result = 'Phone got #' + this.seq
+    }
+    this.check()
+  },
+
+  sendMilk() {
+    const n = ++this.seq
+    this.result = 'Sending #' + n
+    this.conn.send({
+      data: { type: 'milk', ml: 120, n: n, at: Date.now() },
+      success: () => { if (this.seq === n && this.result === 'Sending #' + n) this.result = 'Sent #' + n },
+      fail: (d, code) => { if (this.seq === n) this.result = 'Failed ' + ((d && d.code) || code) }
+    })
+  },
+
+  check() {
+    this.link = 'Checking'
+    this.conn.diagnosis({
+      timeout: 10000,
+      success: (d) => { this.link = d.status === 0 ? 'Linked' : 'Code ' + d.status },
+      fail: (d, code) => { this.link = 'Code ' + ((d && d.code) || code) }
+    })
+  }
+}
+</script>
+
+<style>
+.page { width: 100%; height: 100%; flex-direction: column; align-items: center; justify-content: center; background-color: #000000; }
+.link { height: 40px; font-size: 24px; color: #b8b8b8; }
+.milk { width: 180px; height: 150px; margin-top: 14px; border-radius: 40px; background-color: #d84a7a; align-items: center; justify-content: center; }
+.ml { font-size: 40px; color: #ffffff; }
+.result { height: 40px; margin-top: 14px; font-size: 24px; color: #ffffff; }
+.check { width: 160px; height: 64px; margin-top: 14px; border-radius: 32px; background-color: #333333; align-items: center; justify-content: center; }
+.checkText { font-size: 24px; color: #ffffff; }
+</style>

@@ -1,0 +1,6 @@
+{
+  "name": "bosip-band-test",
+  "private": true,
+  "scripts": { "release": "aiot release" },
+  "devDependencies": { "aiot-toolkit": "2.0.5" }
+}
