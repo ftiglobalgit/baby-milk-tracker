@@ -12,7 +12,6 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.babytracker.milk.data.BackgroundSyncWorker
-import com.babytracker.milk.rear.RearScreen
 import com.babytracker.milk.ui.App
 import com.babytracker.milk.ui.TrackerViewModel
 import java.util.concurrent.TimeUnit
@@ -31,12 +30,6 @@ class MainActivity : ComponentActivity() {
         )
         if (savedInstanceState == null) handleShare(intent)
         setContent { App(vm) }
-    }
-
-    override fun onStart() {
-        super.onStart()
-        // A restart or the system may have taken BoSip off the back screen: opening the app puts it back.
-        RearScreen.restore(this)
     }
 
     override fun onNewIntent(intent: Intent) {
