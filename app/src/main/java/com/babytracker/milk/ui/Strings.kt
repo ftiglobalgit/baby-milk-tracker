@@ -3,6 +3,7 @@ package com.babytracker.milk.ui
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.babytracker.milk.data.BreastSide
 import com.babytracker.milk.data.DiaperType
+import com.babytracker.milk.data.IconStyle
 import java.util.Locale
 
 enum class Lang(val label: String, val locale: Locale) {
@@ -50,6 +51,7 @@ interface Strings {
     // settings
     val settings: String; val language: String
     val theme: String; fun themeName(c: ThemeChoice): String; val themeNightNote: String
+    val appIcon: String; fun iconStyleName(s: IconStyle): String; val iconSize: String; val changeIcon: String; val appIconNote: String
     val sheetSync: String; val sheetSyncInfo: String; val howToSetUp: String; val webAppUrl: String
     val password: String; val saveAndSync: String; val disconnect: String
     val notConnected: String; val syncingDots: String; fun lastSyncFailed(e: String): String; fun lastSynced(t: String): String
@@ -130,6 +132,11 @@ object En : Strings {
     override val theme = "Theme"
     override fun themeName(c: ThemeChoice) = when (c) { ThemeChoice.LIGHT -> "Light"; ThemeChoice.DARK -> "Dark"; ThemeChoice.NIGHT -> "Dark at night" }
     override val themeNightNote = "Dark from 6 PM to 6 AM, light during the day."
+    override val appIcon = "App icon"
+    override fun iconStyleName(s: IconStyle) = when (s) { IconStyle.DEFAULT -> "Default"; IconStyle.OUTLINE -> "Outline" }
+    override val iconSize = "Size"
+    override val changeIcon = "Change icon"
+    override val appIconNote = "Changes the icon on the home screen only. The home screen may take a few seconds, and may drop BoSip from your favorites. If so, add it again."
     override val sheetSync = "Google Sheet sync"
     override val sheetSyncInfo = "Share the log between phones through your own Google Sheet (one tab per month). Use the same link and password on every phone."
     override val howToSetUp = "How to set up the Google Sheet"
@@ -224,6 +231,11 @@ object Vi : Strings {
     override val theme = "Giao diện"
     override fun themeName(c: ThemeChoice) = when (c) { ThemeChoice.LIGHT -> "Sáng"; ThemeChoice.DARK -> "Tối"; ThemeChoice.NIGHT -> "Tối vào ban đêm" }
     override val themeNightNote = "Tối từ 18 giờ đến 6 giờ sáng, ban ngày thì sáng."
+    override val appIcon = "Biểu tượng ứng dụng"
+    override fun iconStyleName(s: IconStyle) = when (s) { IconStyle.DEFAULT -> "Mặc định"; IconStyle.OUTLINE -> "Nét viền" }
+    override val iconSize = "Kích thước"
+    override val changeIcon = "Đổi biểu tượng"
+    override val appIconNote = "Chỉ đổi biểu tượng ở màn hình chính. Màn hình chính có thể cần vài giây để cập nhật và có thể bỏ BoSip khỏi mục yêu thích. Nếu vậy, hãy thêm lại."
     override val sheetSync = "Đồng bộ Google Sheet"
     override val sheetSyncInfo = "Chia sẻ nhật ký giữa các điện thoại qua Google Sheet của bạn (mỗi tháng một tab). Dùng cùng link và mật khẩu trên mọi máy."
     override val howToSetUp = "Hướng dẫn cài Google Sheet"

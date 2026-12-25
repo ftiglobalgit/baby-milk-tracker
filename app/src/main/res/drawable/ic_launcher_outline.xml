@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Outline launcher icon: the BoSip baby's face in white lines on nothing. Fills the visible icon area. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="72dp"
+    android:height="72dp"
+    android:viewportWidth="72"
+    android:viewportHeight="72">
+    <!-- Face, curl, closed eyes, smile. -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M36,3 a33,33 0 1,1 0,66 a33,33 0 1,1 0,-66
+            M36,3 C31,8 29,12.5 29.5,17 C30,21.5 34,23.5 37.5,22 C40.5,20.7 42,18 41.5,15
+            M18,37 q5,-6 10,0
+            M44,37 q5,-6 10,0
+            M26.5,48.5 q9.5,8 19,0" />
+</vector>

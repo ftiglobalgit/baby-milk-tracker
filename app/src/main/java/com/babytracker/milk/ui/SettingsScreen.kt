@@ -1,16 +1,23 @@
 package com.babytracker.milk.ui
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -25,24 +32,35 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.pm.PackageInfoCompat
+import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.babytracker.milk.R
+import com.babytracker.milk.data.AppIcon
+import com.babytracker.milk.data.AppIconSwitcher
+import com.babytracker.milk.data.IconStyle
 import com.babytracker.milk.data.KeepParser
 import com.babytracker.milk.data.UpdateChecker
 import com.babytracker.milk.data.UpdateInfo
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.launch
 
 private const val SETUP_URL = "https://github.com/ftiglobalgit/baby-milk-tracker/blob/main/docs/google-sheet-setup.md"
 
@@ -56,6 +74,7 @@ fun SettingsScreen(vm: TrackerViewModel, modifier: Modifier = Modifier, bottomIn
         TitleBanner(t.settings, t.settingsTagline, R.drawable.settings_mascot, 126.dp)
         LanguageCard(vm)
         ThemeCard(vm)
+        AppIconCard()
         SheetCard(vm)
         ImportCard(vm)
         AboutCard()
@@ -95,6 +114,62 @@ private fun ThemeCard(vm: TrackerViewModel) {
             if (current == ThemeChoice.NIGHT) Text(t.themeNightNote, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AppIconCard() {
+    val t = LocalStrings.current
+    val context = LocalContext.current
+    val switcher = remember { AppIconSwitcher(context) }
+    var current by remember { mutableStateOf(switcher.current()) }
+    var picked by remember { mutableStateOf(current) }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(t.appIcon, style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                IconStyle.entries.forEach { style ->
+                    IconPreview(switcher, picked.copy(style = style), t.iconStyleName(style), picked.style == style,
+                        Modifier.weight(1f)) { picked = picked.copy(style = style) }
+                }
+            }
+            Text(t.iconSize, style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                AppIcon.SIZES.forEach { size ->
+                    FilterChip(selected = picked.size == size, onClick = { picked = picked.copy(size = size) },
+                        label = { Text("$size%") })
+                }
+            }
+            Text(t.appIconNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(enabled = picked != current, onClick = {
+                switcher.set(picked)
+                current = switcher.current()
+            }) { Text(t.changeIcon) }
+        }
+    }
+}
+
+/** One icon style as it looks on a dark wallpaper, drawn from the same picture the launcher gets. */
+@Composable
+private fun IconPreview(
+    switcher: AppIconSwitcher, icon: AppIcon, label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit,
+) {
+    val sizePx = with(LocalDensity.current) { 64.dp.roundToPx() }
+    val image = remember(icon, sizePx) { switcher.drawable(icon)?.toBitmap(sizePx, sizePx)?.asImageBitmap() }
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier.clip(MaterialTheme.shapes.medium).selectable(selected, role = Role.RadioButton, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            Modifier.fillMaxWidth().height(104.dp)
+                .background(Brush.linearGradient(listOf(Color(0xFF3E5C58), Color(0xFF4A3030))), MaterialTheme.shapes.medium)
+                .border(3.dp, if (selected) colors.primary else Color.Transparent, MaterialTheme.shapes.medium),
+            contentAlignment = Alignment.Center,
+        ) { image?.let { Image(it, null, Modifier.size(64.dp)) } }
+        Text(label, style = MaterialTheme.typography.labelLarge, color = if (selected) colors.primary else colors.onSurface,
+            modifier = Modifier.padding(bottom = 6.dp))
     }
 }
 

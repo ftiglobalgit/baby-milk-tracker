@@ -16,7 +16,8 @@ import com.babytracker.milk.ui.App
 import com.babytracker.milk.ui.TrackerViewModel
 import java.util.concurrent.TimeUnit
 
-class MainActivity : ComponentActivity() {
+/** The app itself. Launchers never open it directly, see [LaunchActivity]. */
+class TrackerActivity : ComponentActivity() {
     private val vm: TrackerViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
