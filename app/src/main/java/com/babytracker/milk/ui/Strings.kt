@@ -55,9 +55,8 @@ interface Strings {
     // progress
     val progress: String; fun days(n: Int): String; val oneMonth: String; val threeMonths: String; val oneYear: String; val twoYears: String; val milkPerDay: String; val noFeedings: String
     fun milkSummary(avg: Int, days: Int, best: Int?, bestDate: String?): String
-    val diapersPerDay: String; fun diaperSummary(pee: Int, poop: Int, period: String): String
     val avg: String
-    val milkByMonth: String; val diapersByMonth: String
+    val milkByMonth: String
     fun monthNote(month: String, value: String, days: Int): String; val noMonthData: String
     // settings
     val settings: String; val language: String
@@ -165,11 +164,8 @@ object En : Strings {
     override fun milkSummary(avg: Int, days: Int, best: Int?, bestDate: String?) =
         "Average $avg ml/day over $days logged day" + (if (days == 1) "" else "s") +
             (if (best != null) ", highest $best ml on $bestDate" else "")
-    override val diapersPerDay = "Diapers per day"
-    override fun diaperSummary(pee: Int, poop: Int, period: String) = "$pee pee, $poop poop in $period"
     override val avg = "avg"
     override val milkByMonth = "Average milk per day, by month (ml)"
-    override val diapersByMonth = "Average diapers per day, by month"
     override fun monthNote(month: String, value: String, days: Int) = "$month: $value a day ($days logged day" + (if (days == 1) ")" else "s)")
     override val noMonthData = "Nothing logged in this period yet."
     override val settings = "Settings"; override val language = "Language"
@@ -282,11 +278,8 @@ object Vi : Strings {
     override val milkPerDay = "Sữa mỗi ngày (ml)"; override val noFeedings = "Chưa có cữ ăn nào trong khoảng này."
     override fun milkSummary(avg: Int, days: Int, best: Int?, bestDate: String?) =
         "Trung bình $avg ml/ngày trong $days ngày có ghi" + (if (best != null) ", nhiều nhất $best ml ngày $bestDate" else "")
-    override val diapersPerDay = "Bỉm mỗi ngày"
-    override fun diaperSummary(pee: Int, poop: Int, period: String) = "$pee lần tè, $poop lần ị trong $period"
     override val avg = "TB"
     override val milkByMonth = "Sữa trung bình mỗi ngày theo tháng (ml)"
-    override val diapersByMonth = "Bỉm trung bình mỗi ngày theo tháng"
     override fun monthNote(month: String, value: String, days: Int) = "Tháng $month: $value mỗi ngày ($days ngày có ghi)"
     override val noMonthData = "Chưa có dữ liệu trong khoảng này."
     override val settings = "Cài đặt"; override val language = "Ngôn ngữ"

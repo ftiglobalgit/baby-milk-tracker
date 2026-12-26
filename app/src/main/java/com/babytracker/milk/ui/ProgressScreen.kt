@@ -139,38 +139,6 @@ fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier, bottomIn
         }
 
         SolidDays(chartStats.map { it.date }.ifEmpty { listOf(today) }, solids.meals)
-
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp)) {
-                Text(t.diapersPerDay, style = MaterialTheme.typography.titleMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(vertical = 4.dp)) {
-                    Legend(t.pee, PeeColor)
-                    Legend(t.poop, PoopColor)
-                }
-                val totPee = periodStats.sumOf { it.pee }
-                val totPoop = periodStats.sumOf { it.poop }
-                val periodLabel = when (range) {
-            7 -> t.days(7)
-            14 -> t.days(14)
-            30 -> t.oneMonth
-            90 -> t.threeMonths
-            TrackerViewModel.YEAR -> t.oneYear
-            TrackerViewModel.TWO_YEARS -> t.twoYears
-            else -> t.days(range)
-        }
-        Text(t.diaperSummary(totPee, totPoop, periodLabel),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(12.dp))
-                BarChart(
-                    stats = chartStats,
-                    series = listOf(PeeColor to { s: DayStat -> s.pee }, PoopColor to { s: DayStat -> s.poop }),
-                    average = null,
-                    showValues = stats.size <= 14,
-                )
-            }
-        }
-
     }
 }
 
@@ -250,13 +218,11 @@ private fun Legend(label: String, color: Color) {
 
 private val monthLabel = DateTimeFormatter.ofPattern("M/yy")
 
-private fun tenths(v: Int) = if (v % 10 == 0) "${v / 10}" else "%.1f".format(v / 10f)
-
 /** One bar per calendar month: the average day of that month. */
 @Composable
 private fun MonthlyCharts(months: List<DayStat>, solidMonths: List<SolidMonth>, preAggregated: Boolean, range: Int) {
     val t = LocalStrings.current
-    if (months.none { it.totalMl > 0 || it.pee > 0 || it.poop > 0 } && solidMonths.isEmpty()) {
+    if (months.none { it.totalMl > 0 } && solidMonths.isEmpty()) {
         Text(t.noMonthData, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
@@ -304,19 +270,6 @@ private fun MonthlyCharts(months: List<DayStat>, solidMonths: List<SolidMonth>, 
             SolidLegend()
             Spacer(Modifier.height(12.dp))
             BarChart(solidBars, solidSeries(), null, true, stacked = true, xLabel = xLabel)
-        }
-    }
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
-            Text(t.diapersByMonth, style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(vertical = 4.dp)) {
-                Legend(t.pee, PeeColor)
-                Legend(t.poop, PoopColor)
-            }
-            note(if (preAggregated) "$curName · ${cur.pee} ${t.pee.lowercase()}, ${cur.poop} ${t.poop.lowercase()}" else "$curName · ${tenths(cur.pee)} ${t.pee.lowercase()}, ${tenths(cur.poop)} ${t.poop.lowercase()}")
-            Spacer(Modifier.height(12.dp))
-            BarChart(bars, listOf(PeeColor to { s: DayStat -> s.pee }, PoopColor to { s: DayStat -> s.poop }), null, true,
-                format = if (preAggregated) ({ it.toString() }) else ::tenths, xLabel = xLabel)
         }
     }
 }
