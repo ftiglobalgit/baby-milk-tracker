@@ -13,6 +13,12 @@ import com.babytracker.milk.data.KeepParser
 import com.babytracker.milk.data.MilkPrep
 import com.babytracker.milk.data.MilkRules
 import com.babytracker.milk.data.SheetSync
+import com.babytracker.milk.data.SolidBase
+import com.babytracker.milk.data.SolidChart
+import com.babytracker.milk.data.SolidFood
+import com.babytracker.milk.data.SolidItem
+import com.babytracker.milk.data.SolidMeal
+import com.babytracker.milk.data.SolidTip
 import com.babytracker.milk.data.Sleep
 import com.babytracker.milk.data.SyncSettings
 import com.babytracker.milk.data.dailyStats
@@ -44,6 +50,7 @@ data class DayState(
     val diapers: List<Diaper> = emptyList(),
     val sleeps: List<Sleep> = emptyList(),
     val preps: List<MilkPrep> = emptyList(),
+    val solids: List<SolidMeal> = emptyList(),
 ) {
     val anyApprox get() = feedings.any { it.approx && !it.breast }
     fun sleepMinutes(zone: ZoneId) = sleepMinutesOn(sleeps, date, zone)
@@ -68,6 +75,7 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
     private val diaperDao = db.diaperDao()
     private val sleepDao = db.sleepDao()
     private val prepDao = db.prepDao()
+    private val solidDao = db.solidDao()
     private val zone: ZoneId get() = ZoneId.systemDefault()
     val settings = SyncSettings(app)
     private val sheetSync = SheetSync(db, settings)
@@ -76,6 +84,8 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
     val selectedDate = MutableStateFlow(LocalDate.now())
     val chartDays = MutableStateFlow(7)
     val chartHistory = MutableStateFlow<List<DayStat>?>(null)
+    /** Solid food from the Sheet for the Progress screen; null = use what is on this phone. */
+    val chartSolids = MutableStateFlow<SolidChart?>(null)
     companion object { const val YEAR = 0; const val TWO_YEARS = -1 }
     init {
         viewModelScope.launch { selectedDate.drop(1).distinctUntilChanged().collect { syncNow(it) } }
@@ -138,10 +148,17 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
         val from = startOfDay(date, zone)
         val to = startOfDay(date.plusDays(1), zone)
         combine(feedingDao.between(from, to), diaperDao.between(from, to), sleepDao.overlapping(from, to),
-            prepDao.between(from, to)) { f, d, s, p ->
-            DayState(date, f, d, s, p)
+            prepDao.between(from, to), solidDao.between(from, to)) { f, d, s, p, m ->
+            DayState(date, f, d, s, p, m)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DayState(LocalDate.now()))
+
+    private val sheetTips = MutableStateFlow(settings.solidTips)
+    /** Latest meals plus the Sheet's own suggestions; see [solidTips]. */
+    val tipSource: StateFlow<Pair<String, List<SolidMeal>>> = combine(sheetTips, solidDao.recent()) { s, m -> s to m }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), settings.solidTips to emptyList())
+    fun solidTips(source: Pair<String, List<SolidMeal>>, base: SolidBase, item: SolidItem): List<SolidTip> =
+        SolidFood.tips(source.first, source.second, base, item, zone)
 
     /**
      * First day of a Progress range ending [today]. 7 and 14 = rolling days; 30 = current calendar month;
@@ -165,19 +182,27 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** Solid food of the Progress range from this phone, used until (or without) the Sheet's. */
+    val solidHistory: StateFlow<SolidChart> = chartDays.flatMapLatest { days ->
+        val today = LocalDate.now()
+        solidDao.between(startOfDay(rangeStart(days, today), zone), startOfDay(today.plusDays(1), zone))
+            .map { SolidChart(it, SolidFood.monthsOf(it, zone)) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SolidChart(emptyList(), emptyList()))
+
     private fun loadChartHistory(days: Int) {
         val generation = ++chartLoadGeneration
         chartHistory.value = null
+        chartSolids.value = null
         if (!settings.configured) return
         val today = LocalDate.now()
         val monthlyMode = days == 90 || days == YEAR || days == TWO_YEARS
         val from = rangeStart(days, today)
         fun selected(data: ChartData) =
             if (monthlyMode) data.monthly.filter { !it.date.isBefore(from) && !it.date.isAfter(today) } else data.daily
-        sheetSync.cachedChartData(from, today, zone, monthlyMode)?.let { chartHistory.value = selected(it) }
+        sheetSync.cachedChartData(from, today, zone, monthlyMode)?.let { chartHistory.value = selected(it); chartSolids.value = it.solid }
         viewModelScope.launch {
-            runCatching { selected(sheetSync.chartData(from, today, zone, monthlyMode)) }
-                .onSuccess { if (generation == chartLoadGeneration) chartHistory.value = it }
+            runCatching { sheetSync.chartData(from, today, zone, monthlyMode) }
+                .onSuccess { if (generation == chartLoadGeneration) { chartHistory.value = selected(it); chartSolids.value = it.solid } }
         }
     }
 
@@ -199,6 +224,15 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
         if (settings.configured) feedingDao.update(feeding.copy(deleted = true, dirty = true, updatedAt = System.currentTimeMillis()))
         else feedingDao.hardDelete(feeding.id)
         syncSoon(dateOf(feeding.timestamp))
+    }
+    fun saveSolid(meal: SolidMeal) = viewModelScope.launch {
+        solidDao.upsert(meal.copy(timestamp = meal.timestamp.toMinute(), updatedAt = System.currentTimeMillis(), dirty = true))
+        syncSoon(dateOf(meal.timestamp))
+    }
+    fun deleteSolid(meal: SolidMeal) = viewModelScope.launch {
+        if (settings.configured) solidDao.update(meal.copy(deleted = true, dirty = true, updatedAt = System.currentTimeMillis()))
+        else solidDao.hardDelete(meal.id)
+        syncSoon(dateOf(meal.timestamp))
     }
     fun saveDiaper(diaper: Diaper) = viewModelScope.launch {
         diaperDao.upsert(diaper.copy(timestamp = diaper.timestamp.toMinute(),
@@ -269,6 +303,7 @@ class TrackerViewModel(app: Application) : AndroidViewModel(app) {
             lastError = try { sheetSync.sync(date, zone); lastError }
                 catch (e: CancellationException) { sync.value = sync.value.copy(running = false); throw e }
                 catch (e: Exception) { e.message ?: e.toString() }
+            sheetTips.value = settings.solidTips
             sync.value = SyncState(settings.configured, running = false, lastSync = settings.lastSync, error = lastError)
         }
         if (lastError == null) loadChartHistory(chartDays.value)

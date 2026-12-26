@@ -1,6 +1,19 @@
 package com.babytracker.milk.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,11 +58,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.babytracker.milk.data.DayStat
+import com.babytracker.milk.data.SolidBase
+import com.babytracker.milk.data.SolidMeal
+import com.babytracker.milk.data.SolidMonth
 import com.babytracker.milk.data.monthlyAverages
+import com.babytracker.milk.data.toLocalDate
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.ceil
 import kotlin.math.max
 
+private val AXIS_WIDTH = 36.dp
 private val shortDate = DateTimeFormatter.ofPattern("d/M")
 
 @Composable
@@ -58,6 +79,9 @@ fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier, bottomIn
     val localStats by vm.history.collectAsStateWithLifecycle()
     val remoteStats by vm.chartHistory.collectAsStateWithLifecycle()
     val stats = remoteStats ?: localStats
+    val localSolids by vm.solidHistory.collectAsStateWithLifecycle()
+    val remoteSolids by vm.chartSolids.collectAsStateWithLifecycle()
+    val solids = remoteSolids ?: localSolids
     val range by vm.chartDays.collectAsStateWithLifecycle()
     val today = java.time.LocalDate.now()
     val chartStats = when (range) {
@@ -91,7 +115,7 @@ fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier, bottomIn
                 label = { Text(t.twoYears) })
         }
         if (range == 90 || range == TrackerViewModel.YEAR || range == TrackerViewModel.TWO_YEARS) {
-            MonthlyCharts(stats, preAggregated = remoteStats != null, range = range)
+            MonthlyCharts(stats, solids.months, preAggregated = remoteStats != null, range = range)
             return@Column
         }
 
@@ -113,6 +137,8 @@ fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier, bottomIn
                 )
             }
         }
+
+        SolidDays(chartStats.map { it.date }.ifEmpty { listOf(today) }, solids.meals)
 
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
@@ -149,6 +175,71 @@ fun ProgressScreen(vm: TrackerViewModel, modifier: Modifier = Modifier, bottomIn
 }
 
 @Composable
+private fun solidSeries(): List<Pair<Color, (DayStat) -> Int>> = listOf(ChaoColor to { s -> s.chao }, BotColor to { s -> s.bot })
+
+@Composable
+private fun SolidLegend() {
+    val t = LocalStrings.current
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(vertical = 4.dp)) {
+        Legend(t.solidBase(SolidBase.CHAO), ChaoColor)
+        Legend(t.solidBase(SolidBase.BOT), BotColor)
+    }
+}
+
+/** Solid food: one bar a day (cháo and bột stacked), and everything eaten on the picked day underneath. */
+@Composable
+private fun SolidDays(days: List<LocalDate>, meals: List<SolidMeal>) {
+    val t = LocalStrings.current
+    val byDay = remember(meals) { meals.groupBy { it.timestamp.toLocalDate(ZoneId.systemDefault()) } }
+    val logged = days.filter { it in byDay }
+    var picked by rememberSaveable { mutableStateOf<LocalDate?>(null) }
+    val day = picked?.takeIf { it in logged } ?: logged.lastOrNull()
+    val stats = remember(days, byDay) {
+        days.map { d ->
+            fun ml(b: SolidBase) = byDay[d].orEmpty().filter { it.base == b }.sumOf { it.amountMl }
+            DayStat(d, totalMl = 0, feedings = 0, pee = 0, poop = 0, chao = ml(SolidBase.CHAO), bot = ml(SolidBase.BOT))
+        }
+    }
+    val avg = if (logged.isEmpty()) 0 else stats.sumOf { it.chao + it.bot } / logged.size
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Text(t.solidPerDay, style = MaterialTheme.typography.titleMedium)
+            Text(t.solidSummary(avg, logged.size), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SolidLegend()
+            Spacer(Modifier.height(12.dp))
+            BarChart(stats, solidSeries(), avg.takeIf { it > 0 }, showValues = stats.size <= 14, stacked = true,
+                picked = day, onPick = { if (it in byDay) picked = it })
+            if (day == null) return@Column
+            val ofDay = byDay.getValue(day).sortedBy { it.timestamp }
+            val at = logged.indexOf(day)
+            HorizontalDivider(Modifier.padding(top = 12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { picked = logged[at - 1] }, enabled = at > 0) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, t.previousMealDay)
+                }
+                Text("${day.format(DateTimeFormatter.ofPattern("EEE, d/M", t.locale))} · ${t.meals(ofDay.size)} · ${ofDay.sumOf { it.amountMl }} ml",
+                    Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
+                IconButton(onClick = { picked = logged[at + 1] }, enabled = at < logged.lastIndex) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, t.nextMealDay)
+                }
+            }
+            ofDay.forEachIndexed { i, m ->
+                if (i > 0) HorizontalDivider()
+                Row(Modifier.padding(vertical = 8.dp)) {
+                    Text(formatTime(m.timestamp), Modifier.width(64.dp), style = MaterialTheme.typography.titleMedium)
+                    Column(Modifier.weight(1f)) {
+                        Text("${t.solidBase(m.base)} ${m.amountMl} ml", style = MaterialTheme.typography.bodyLarge)
+                        t.solidLines(m).forEach {
+                            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun Legend(label: String, color: Color) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(10.dp).clip(CircleShape).background(color))
@@ -163,9 +254,9 @@ private fun tenths(v: Int) = if (v % 10 == 0) "${v / 10}" else "%.1f".format(v /
 
 /** One bar per calendar month: the average day of that month. */
 @Composable
-private fun MonthlyCharts(months: List<DayStat>, preAggregated: Boolean, range: Int) {
+private fun MonthlyCharts(months: List<DayStat>, solidMonths: List<SolidMonth>, preAggregated: Boolean, range: Int) {
     val t = LocalStrings.current
-    if (months.none { it.totalMl > 0 || it.pee > 0 || it.poop > 0 }) {
+    if (months.none { it.totalMl > 0 || it.pee > 0 || it.poop > 0 } && solidMonths.isEmpty()) {
         Text(t.noMonthData, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
@@ -201,6 +292,20 @@ private fun MonthlyCharts(months: List<DayStat>, preAggregated: Boolean, range: 
             BarChart(bars, listOf(MaterialTheme.colorScheme.primary to { s: DayStat -> s.totalMl }), null, true, xLabel = xLabel)
         }
     }
+    val solidBars = bars.map { b ->
+        val m = solidMonths.firstOrNull { it.month == YearMonth.from(b.date) }
+        DayStat(b.date, totalMl = 0, feedings = m?.days ?: 0, pee = 0, poop = 0, chao = m?.chao ?: 0, bot = m?.bot ?: 0)
+    }
+    val curSolid = solidBars.first { it.date == cur.date }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Text(t.solidByMonth, style = MaterialTheme.typography.titleMedium)
+            note(t.monthNote(curName, "${curSolid.chao + curSolid.bot} ml", curSolid.feedings))
+            SolidLegend()
+            Spacer(Modifier.height(12.dp))
+            BarChart(solidBars, solidSeries(), null, true, stacked = true, xLabel = xLabel)
+        }
+    }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             Text(t.diapersByMonth, style = MaterialTheme.typography.titleMedium)
@@ -216,7 +321,7 @@ private fun MonthlyCharts(months: List<DayStat>, preAggregated: Boolean, range: 
     }
 }
 
-/** Grouped bar chart, one group per day, one bar per series. */
+/** Bar chart with one group per day: a bar per series, or the series on top of each other when [stacked]. Tapping a day calls [onPick]. */
 @Composable
 private fun BarChart(
     stats: List<DayStat>,
@@ -226,6 +331,9 @@ private fun BarChart(
     format: (Int) -> String = { "$it" },
     axisFormat: (Int) -> String = format,
     hours: Boolean = false,
+    stacked: Boolean = false,
+    picked: LocalDate? = null,
+    onPick: ((LocalDate) -> Unit)? = null,
     xLabel: (java.time.LocalDate) -> String = { it.format(shortDate) },
 ) {
     val t = LocalStrings.current
@@ -239,11 +347,21 @@ private fun BarChart(
     val grow = remember(stats) { Animatable(0f) }
     LaunchedEffect(grow) { grow.animateTo(1f, tween(450)) }
 
-    Canvas(Modifier.fillMaxWidth().height(220.dp)) {
+    val pickColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)
+    val pick by rememberUpdatedState(onPick)
+    val tap = if (onPick == null) Modifier else Modifier.pointerInput(stats) {
+        detectTapGestures { at ->
+            val left = AXIS_WIDTH.toPx()
+            val i = ((at.x - left) / ((size.width - left) / stats.size)).toInt()
+            if (at.x >= left) stats.getOrNull(i)?.let { pick?.invoke(it.date) }
+        }
+    }
+
+    Canvas(Modifier.fillMaxWidth().height(220.dp).then(tap)) {
         if (stats.isEmpty()) return@Canvas
-        val rawMax = stats.maxOf { s -> series.maxOf { it.second(s) } }
+        val rawMax = stats.maxOf { s -> if (stacked) series.sumOf { it.second(s) } else series.maxOf { it.second(s) } }
         val maxVal = if (hours) niceHours(max(rawMax, average ?: 0)) else niceMax(max(rawMax, average ?: 0))
-        val leftPad = 36.dp.toPx()
+        val leftPad = AXIS_WIDTH.toPx()
         val bottomPad = 18.dp.toPx()
         val topPad = 14.dp.toPx()
         val chartW = size.width - leftPad
@@ -260,22 +378,28 @@ private fun BarChart(
 
         val slot = chartW / stats.size
         val groupW = slot * 0.7f
-        val barW = groupW / series.size
+        val barW = if (stacked) groupW else groupW / series.size
         val labelEvery = ceil(stats.size / 7f).toInt().coerceAtLeast(1)
 
         stats.forEachIndexed { i, s ->
             val groupX = leftPad + slot * i + (slot - groupW) / 2f
+            if (s.date == picked) drawRoundRect(pickColor, topLeft = Offset(leftPad + slot * i, topPad),
+                size = Size(slot, chartH), cornerRadius = CornerRadius(4.dp.toPx()))
+            var below = 0f // height of the bars already drawn under this one
             series.forEachIndexed { j, (color, value) ->
                 val v = value(s)
                 if (v > 0) {
-                    val h = chartH * v / maxVal * grow.value
-                    val x = groupX + barW * j
+                    val part = chartH * v / maxVal * grow.value
+                    val h = below + part
+                    val x = if (stacked) groupX else groupX + barW * j
+                    if (stacked) below = h
                     drawRoundRect(
                         color, topLeft = Offset(x + 1f, topPad + chartH - h),
-                        size = Size(barW - 2f, h), cornerRadius = CornerRadius(3.dp.toPx()),
+                        size = Size(barW - 2f, part), cornerRadius = CornerRadius(3.dp.toPx()),
                     )
-                    if (showValues) {
-                        val lbl = measurer.measure(format(v), labelStyle.copy(fontSize = 9.sp, fontWeight = FontWeight.Medium))
+                    // Stacked bars get one label, the total, above the top one.
+                    if (showValues && (!stacked || series.drop(j + 1).none { it.second(s) > 0 })) {
+                        val lbl = measurer.measure(format(if (stacked) series.sumOf { it.second(s) } else v), labelStyle.copy(fontSize = 9.sp, fontWeight = FontWeight.Medium))
                         if (lbl.size.width <= barW + slot * 0.3f) {
                             drawText(lbl, topLeft = Offset(x + barW / 2f - lbl.size.width / 2f, topPad + chartH - h - lbl.size.height))
                         }

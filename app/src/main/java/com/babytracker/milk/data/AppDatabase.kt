@@ -7,12 +7,13 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [Feeding::class, Diaper::class, Sleep::class, MilkPrep::class], version = 5, exportSchema = false)
+@Database(entities = [Feeding::class, Diaper::class, Sleep::class, MilkPrep::class, SolidMeal::class], version = 6, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun feedingDao(): FeedingDao
     abstract fun diaperDao(): DiaperDao
     abstract fun sleepDao(): SleepDao
     abstract fun prepDao(): PrepDao
+    abstract fun solidDao(): SolidDao
 
     companion object {
         @Volatile private var instance: AppDatabase? = null
@@ -67,13 +68,27 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v5 -> v6: solid food. */
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS solids (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "timestamp INTEGER NOT NULL, base TEXT NOT NULL, amountMl INTEGER NOT NULL, " +
+                        "vegG INTEGER NOT NULL, vegName TEXT NOT NULL, meatG INTEGER NOT NULL, meatName TEXT NOT NULL, " +
+                        "fat TEXT, fatName TEXT NOT NULL, uid TEXT NOT NULL, updatedAt INTEGER NOT NULL, " +
+                        "dirty INTEGER NOT NULL, deleted INTEGER NOT NULL)"
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_solids_uid ON solids (uid)")
+            }
+        }
+
         fun get(context: Context): AppDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
                     "baby_tracker.db",
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build().also { instance = it }
             }
     }
 }

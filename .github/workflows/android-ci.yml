@@ -32,7 +32,7 @@ jobs:
           node-version: 20
 
       - name: Test Apps Script sync rules
-        run: node --test apps-script/tests/sync-conflict.test.cjs
+        run: node --test apps-script/tests/sync-conflict.test.cjs apps-script/tests/solid-food.test.cjs
 
       - name: Setup Java
         uses: actions/setup-java@v4

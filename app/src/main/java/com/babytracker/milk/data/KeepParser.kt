@@ -46,6 +46,7 @@ object KeepParser {
     private val peeRe = Regex("""\bte\b""")
     private val poopRe = Regex("""\b(i|ia|cut|phan|phot)\b""")
     private val breastRe = Regex("""\bti\s*me\b""")
+    private val solidRe = Regex("""\ban dam\b""")
     private val sleepRe = Regex("""\bngu\b""")
 
     /** Lowercase, remove Vietnamese accents (đ -> d) so "bỉm tè" and "bim te" both match. */
@@ -117,6 +118,8 @@ object KeepParser {
                 val endH = tm.groupValues[3].toIntOrNull()
                 val endMin = tm.groupValues[4].ifEmpty { "0" }.toInt()
                 val simple = simplify(rest)
+                // Solid food is not milk, and is only logged in the app: list the line as not imported.
+                if (solidRe.containsMatchIn(simple)) { skipped += raw.trim(); continue }
                 val startTime = LocalTime.of(h, min)
                 val at = ts(currentDay, startTime)
 

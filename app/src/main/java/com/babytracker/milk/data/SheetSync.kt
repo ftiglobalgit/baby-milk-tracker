@@ -152,7 +152,19 @@ class SyncSettings(context: Context) {
     private val prefs = context.getSharedPreferences("sync", Context.MODE_PRIVATE)
     var url: String
         get() = prefs.getString("url", "") ?: ""
-        set(v) = prefs.edit().putString("url", v.trim()).apply()
+        set(v) {
+            // Another Sheet can have an older script: find out again what it supports.
+            if (v.trim() != url) prefs.edit().remove("api").remove("solid_tips").apply()
+            prefs.edit().putString("url", v.trim()).apply()
+        }
+    /** Version of the script in the Sheet, 0 until it says so (scripts before solid food don't). */
+    var api: Int
+        get() = prefs.getInt("api", 0)
+        set(v) = prefs.edit().putInt("api", v).apply()
+    /** Name suggestions for solid food, as sent by the script. */
+    var solidTips: String
+        get() = prefs.getString("solid_tips", "") ?: ""
+        set(v) = prefs.edit().putString("solid_tips", v).apply()
     var key: String
         get() = prefs.getString("key", "") ?: ""
         set(v) = prefs.edit().putString("key", v.trim()).apply()
@@ -160,8 +172,9 @@ class SyncSettings(context: Context) {
     var rev: String
         get() = prefs.getString("rev", "") ?: ""
         set(v) = prefs.edit().putString("rev", v).apply()
-    fun revFor(date: LocalDate): String = prefs.getString("rev_${date}", "") ?: ""
-    fun setRevFor(date: LocalDate, value: String) { prefs.edit().putString("rev_${date}", value).apply() }
+    // The 7 makes days synced by an app without solid food load once more.
+    fun revFor(date: LocalDate): String = prefs.getString("rev7_${date}", "") ?: ""
+    fun setRevFor(date: LocalDate, value: String) { prefs.edit().putString("rev7_${date}", value).apply() }
     var lastSync: Long
         get() = prefs.getLong("lastSync", 0)
         set(v) = prefs.edit().putLong("lastSync", v).apply()
@@ -170,7 +183,8 @@ class SyncSettings(context: Context) {
     val configured get() = url.startsWith("https://") && key.isNotEmpty()
 }
 
-data class ChartData(val daily: List<DayStat>, val monthly: List<DayStat>)
+/** [solid] is null when the script is too old to send it. */
+data class ChartData(val daily: List<DayStat>, val monthly: List<DayStat>, val solid: SolidChart? = null)
 
 class SyncException(message: String) : Exception(message)
 
@@ -222,12 +236,14 @@ class SheetSync(private val db: AppDatabase, private val settings: SyncSettings)
             val date = LocalDate.parse(o.getString("month") + "-01")
             DayStat(date, o.optInt("ml"), o.optInt("mlN"), o.optInt("pee"), o.optInt("poop"), o.optInt("sleep"))
         }
-        return ChartData(daily, monthly)
+        val solid = if (json.has("solids") || json.has("solidMonthly"))
+            SolidChart(SolidFood.list(json.optJSONArray("solids"), zone), SolidFood.months(json.optJSONArray("solidMonthly"))) else null
+        return ChartData(daily, monthly, solid)
     }
 
     suspend fun sync(date: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): Int = withContext(Dispatchers.IO) {
         if (!settings.configured) throw SyncException("Google Sheet is not set up")
-        val fDao = db.feedingDao(); val dDao = db.diaperDao(); val sDao = db.sleepDao(); val pDao = db.prepDao()
+        val fDao = db.feedingDao(); val dDao = db.diaperDao(); val sDao = db.sleepDao(); val pDao = db.prepDao(); val mDao = db.solidDao()
         fun dateOf(ts: Long) = ts.toLocalDate(zone)
         fun inDate(ts: Long) = dateOf(ts) == date
         fun inDayContext(ts: Long) = dateOf(ts) == date || dateOf(ts) == date.minusDays(1)
@@ -235,6 +251,8 @@ class SheetSync(private val db: AppDatabase, private val settings: SyncSettings)
         val dirtyD = dDao.dirty().filter { inDate(it.timestamp) }
         val dirtyS = sDao.dirty().filter { inDayContext(it.start) }
         val dirtyP = pDao.dirty().filter { inDayContext(it.timestamp) }
+        // Meals of every day are sent, not just this one: they may have waited for the script to be updated.
+        val dirtyM = if (settings.api >= SolidFood.API) mDao.dirty() else emptyList()
         val upserts = JSONArray(); val deletes = JSONArray()
         /** A deleted entry is sent as a delete (uid + time), anything else as a full row. */
         fun send(uid: String, updatedAt: Long, deleted: Boolean, row: () -> SheetRow) {
@@ -244,6 +262,9 @@ class SheetSync(private val db: AppDatabase, private val settings: SyncSettings)
         dirtyD.forEach { send(it.uid, it.updatedAt, it.deleted) { SheetMapper.row(it, zone) } }
         dirtyS.forEach { send(it.uid, it.updatedAt, it.deleted) { SheetMapper.row(it, zone) } }
         dirtyP.forEach { send(it.uid, it.updatedAt, it.deleted) { SheetMapper.row(it, zone) } }
+        dirtyM.forEach {
+            if (it.deleted) deletes.put(JSONObject().put("uid", it.uid).put("updated", it.updatedAt)) else upserts.put(SolidFood.toJson(it, zone))
+        }
         val body = JSONObject().put("key", settings.key).put("upserts", upserts).put("deletes", deletes)
             .put("rev", settings.revFor(date)).put("date", date.toString())
         val response = post(settings.url, body.toString())
@@ -251,6 +272,10 @@ class SheetSync(private val db: AppDatabase, private val settings: SyncSettings)
             throw SyncException("Unexpected reply. Check the URL and that the script is deployed with access \"Anyone\".")
         }
         if (!json.optBoolean("ok")) throw SyncException("Sheet said: " + json.optString("error", "error"))
+        val firstWithSolids = settings.api < SolidFood.API && json.optInt("api") >= SolidFood.API
+        settings.api = json.optInt("api")
+        // The script was just updated: send the meals that were waiting for it.
+        if (json.optBoolean("unchanged") && firstWithSolids && mDao.dirty().isNotEmpty()) return@withContext sync(date, zone)
         if (json.optBoolean("unchanged") && upserts.length() == 0 && deletes.length() == 0) {
             settings.lastSync = System.currentTimeMillis()
             return@withContext -1
@@ -296,10 +321,28 @@ class SheetSync(private val db: AppDatabase, private val settings: SyncSettings)
                 .forEach { sDao.hardDelete(it.id) }
             localP.values.filter { inDayContext(it.timestamp) && it.uid !in serverUids && !keepP(it) && (it.uid in sentP || !it.dirty) }
                 .forEach { pDao.hardDelete(it.id) }
+            if (json.has("solids")) mirrorSolids(mDao, SolidFood.list(json.optJSONArray("solids"), zone), dirtyM.associateBy { it.uid }, ::inDate)
         }
+        json.optJSONObject("tips")?.let { settings.solidTips = it.toString() }
         settings.setRevFor(date, json.optString("rev", ""))
         settings.lastSync = System.currentTimeMillis()
+        if (firstWithSolids && mDao.dirty().isNotEmpty()) return@withContext sync(date, zone)
         rows.size
+    }
+
+    /** Makes the phone's meals of the synced day match the Sheet, keeping any change made while the request was running. */
+    private suspend fun mirrorSolids(dao: SolidDao, server: List<SolidMeal>, sent: Map<String, SolidMeal>, inDate: (Long) -> Boolean) {
+        val local = dao.all().associateBy { it.uid }
+        fun accepted(m: SolidMeal) = sent[m.uid]?.updatedAt == m.updatedAt
+        fun keep(m: SolidMeal?) = m != null && m.dirty && !accepted(m)
+        val serverUids = server.map { it.uid }.toHashSet()
+        server.forEach { m -> if (!keep(local[m.uid])) dao.upsert(m.copy(id = local[m.uid]?.id ?: 0)) }
+        local.values.filter { it.uid !in serverUids && !keep(it) }.forEach {
+            when {
+                inDate(it.timestamp) || it.deleted -> dao.hardDelete(it.id)
+                it.dirty -> dao.update(it.copy(dirty = false)) // sent for a day that is not in this reply
+            }
+        }
     }
 
     private fun post(url: String, body: String): String {

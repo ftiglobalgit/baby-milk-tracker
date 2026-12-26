@@ -14,11 +14,12 @@ A simple, offline Android app for parents to track how much milk a baby drinks e
 - **Sleep log**: "Fell asleep" / "Woke up" buttons or start and end times; daily sleep hours (split at midnight).
 - **Language**: English or Tiếng Việt (Settings). Settings > About shows the app version.
 - **App icon** (Android): Settings has a default and a white outline icon, each in five sizes. The app switcher and the phone's settings keep the original icon.
+- **Solid food** (ăn dặm): log cháo (porridge) or bột (cereal) in ml, vegetables and meat in grams with their names, and oil or fat. Names used on the last 5 days are one tap away. Never counted as milk.
 - **Diaper counter**: log Pee, Poop, or Both (Both counts once for each). Daily pee and poop counts are shown separately.
 - **Google Sheet sync** (optional): share the log between phones through your own Google Sheet, one tab per month (`12_2026`), with daily totals, a Keep-style note per day and a chart. Setup: [docs/google-sheet-setup.md](docs/google-sheet-setup.md).
 - **iPhone / web version**: opening the Sheet's web app URL in Safari gives the same tracker (Add to Home Screen). Source: `apps-script/page.html`, embedded into `Code.gs` with `python3 tools/embed_page.py`.
 - **Import from Google Keep**: send a Keep note to the app (or paste it) to import old entries like `2h40 20ml + bỉm tè`.
-- **Progress charts**: ml per day for the last 7 or 14 days or the current month, with the average line, and a pee/poop chart per day; monthly averages for 3 months, 1 year or 2 years.
+- **Progress charts**: ml per day for the last 7 or 14 days or the current month, with the average line, a solid food chart where tapping a day shows everything eaten, and a pee/poop chart per day; monthly averages for 3 months, 1 year or 2 years.
 - **Offline-first**: all data is stored on the phone (Room / SQLite) and works without internet; sync catches up when online.
 
 ## Tech

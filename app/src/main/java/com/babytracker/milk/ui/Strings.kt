@@ -4,6 +4,10 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import com.babytracker.milk.data.BreastSide
 import com.babytracker.milk.data.DiaperType
 import com.babytracker.milk.data.IconStyle
+import com.babytracker.milk.data.SolidBase
+import com.babytracker.milk.data.SolidFat
+import com.babytracker.milk.data.SolidItem
+import com.babytracker.milk.data.SolidMeal
 import java.util.Locale
 
 enum class Lang(val label: String, val locale: Locale) {
@@ -41,6 +45,13 @@ interface Strings {
     val pickSide: String; val amountMl: String; val addPreset: String; val newPreset: String; val add: String; val removePreset: String; val time: String; val save: String; val cancel: String
     val delete: String; val ok: String; val logDiaper: String; val editDiaper: String
     val logSleep: String; val editSleep: String; val start: String; val end: String; val stillAsleep: String
+    // solid food
+    val solid: String; val addSolid: String; val noSolid: String; val editSolid: String
+    fun solidBase(b: SolidBase): String; fun solidBaseMl(b: SolidBase): String; fun solidFat(f: SolidFat): String
+    val veg: String; val meat: String; val vegGrams: String; val meatGrams: String; val fatPick: String
+    fun whichItem(i: SolidItem): String; fun itemExample(i: SolidItem): String; fun meals(n: Int): String
+    val solidPerDay: String; val solidByMonth: String; fun solidSummary(avg: Int, days: Int): String
+    val previousMealDay: String; val nextMealDay: String
     // progress
     val progress: String; fun days(n: Int): String; val oneMonth: String; val threeMonths: String; val oneYear: String; val twoYears: String; val milkPerDay: String; val noFeedings: String
     fun milkSummary(avg: Int, days: Int, best: Int?, bestDate: String?): String
@@ -62,6 +73,21 @@ interface Strings {
     val about: String; fun version(name: String, code: Long): String; val aboutText: String
     val checkUpdate: String; val checking: String; val upToDate: String
     fun updateAvailable(name: String): String; val download: String; fun checkFailed(e: String): String
+}
+
+/** One line per item of a meal besides the cháo or bột: "Rau 20 g · bí đỏ". */
+fun Strings.solidLines(m: SolidMeal): List<String> = buildList {
+    fun item(label: String, grams: Int, name: String) {
+        if (grams > 0 || name.isNotEmpty()) add(label + (if (grams > 0) " $grams g" else "") + if (name.isNotEmpty()) " · $name" else "")
+    }
+    item(veg, m.vegG, m.vegName)
+    item(meat, m.meatG, m.meatName)
+    m.fat?.let { fat ->
+        val label = solidFat(fat)
+        // "Dầu ô liu", not "Dầu · dầu ô liu".
+        add(if (m.fatName.startsWith("$label ", ignoreCase = true)) label + m.fatName.drop(label.length)
+            else label + if (m.fatName.isNotEmpty()) " · ${m.fatName}" else "")
+    }
 }
 
 /** "2h30" / "45m" */
@@ -115,6 +141,24 @@ object En : Strings {
     override val logDiaper = "Log diaper"; override val editDiaper = "Edit diaper"
     override val logSleep = "Log sleep"; override val editSleep = "Edit sleep"
     override val start = "Fell asleep"; override val end = "Woke up"; override val stillAsleep = "Still asleep"
+    override val solid = "Solid food"; override val addSolid = "+ Add"; override val noSolid = "No solid food logged yet."
+    override val editSolid = "Edit solid food"
+    override fun solidBase(b: SolidBase) = when (b) { SolidBase.CHAO -> "Porridge"; SolidBase.BOT -> "Cereal" }
+    override fun solidBaseMl(b: SolidBase) = "${solidBase(b)} (ml)"
+    override fun solidFat(f: SolidFat) = when (f) { SolidFat.OIL -> "Oil"; SolidFat.LARD -> "Fat" }
+    override val veg = "Vegetables"; override val meat = "Meat"; override val vegGrams = "Veg (g)"; override val meatGrams = "Meat (g)"
+    override val fatPick = "Oil / fat"
+    override fun whichItem(i: SolidItem) = when (i) {
+        SolidItem.VEG -> "Which vegetables"; SolidItem.MEAT -> "Which meat"; SolidItem.OIL -> "Which oil"; SolidItem.LARD -> "Which fat"
+    }
+    override fun itemExample(i: SolidItem) = when (i) {
+        SolidItem.VEG -> "e.g. pumpkin"; SolidItem.MEAT -> "e.g. salmon"; SolidItem.OIL -> "e.g. olive"; SolidItem.LARD -> "e.g. pork"
+    }
+    override fun meals(n: Int) = "$n meal" + if (n == 1) "" else "s"
+    override val solidPerDay = "Solid food per day (ml)"; override val solidByMonth = "Average solid food per day, by month (ml)"
+    override fun solidSummary(avg: Int, days: Int) = if (days == 0) "No solid food in this period."
+        else "Average $avg ml/day over $days day" + (if (days == 1) "" else "s") + " with solid food. Tap a day for details."
+    override val previousMealDay = "Previous day with a meal"; override val nextMealDay = "Next day with a meal"
     override val progress = "Progress"; override fun days(n: Int) = "$n days"
     override val oneMonth = "1 month"; override val threeMonths = "3 months"; override val oneYear = "1 year"; override val twoYears = "2 years"
     override val milkPerDay = "Milk per day (ml)"; override val noFeedings = "No feedings logged in this period yet."
@@ -160,7 +204,7 @@ object En : Strings {
     override fun imported(added: Int, dupes: Int) = "Imported $added entries" + (if (dupes > 0) ", skipped $dupes already in the app" else "") + "."
     override val about = "About"
     override fun version(name: String, code: Long) = "Version $name (build $code)"
-    override val aboutText = "BoSip: milk, breastfeeding, diapers and sleep. Data stays on the phone and in your own Google Sheet."
+    override val aboutText = "BoSip: milk, breastfeeding, solid food, diapers and sleep. Data stays on the phone and in your own Google Sheet."
     override val checkUpdate = "Check for updates"; override val checking = "Checking…"
     override val upToDate = "You have the latest version."
     override fun updateAvailable(name: String) = "Version $name is available."
@@ -215,6 +259,24 @@ object Vi : Strings {
     override val logDiaper = "Ghi bỉm"; override val editDiaper = "Sửa bỉm"
     override val logSleep = "Ghi giấc ngủ"; override val editSleep = "Sửa giấc ngủ"
     override val start = "Bắt đầu ngủ"; override val end = "Thức dậy"; override val stillAsleep = "Vẫn đang ngủ"
+    override val solid = "Ăn dặm"; override val addSolid = "+ Thêm"; override val noSolid = "Chưa ghi bữa ăn dặm nào."
+    override val editSolid = "Sửa bữa ăn dặm"
+    override fun solidBase(b: SolidBase) = when (b) { SolidBase.CHAO -> "Cháo"; SolidBase.BOT -> "Bột" }
+    override fun solidBaseMl(b: SolidBase) = when (b) { SolidBase.CHAO -> "Lượng cháo (ml)"; SolidBase.BOT -> "Lượng bột (ml)" }
+    override fun solidFat(f: SolidFat) = when (f) { SolidFat.OIL -> "Dầu"; SolidFat.LARD -> "Mỡ" }
+    override val veg = "Rau"; override val meat = "Thịt"; override val vegGrams = "Rau (g)"; override val meatGrams = "Thịt (g)"
+    override val fatPick = "Dầu / mỡ"
+    override fun whichItem(i: SolidItem) = when (i) {
+        SolidItem.VEG -> "Rau gì"; SolidItem.MEAT -> "Thịt gì"; SolidItem.OIL -> "Dầu gì"; SolidItem.LARD -> "Mỡ gì"
+    }
+    override fun itemExample(i: SolidItem) = when (i) {
+        SolidItem.VEG -> "Ví dụ: bí đỏ"; SolidItem.MEAT -> "Ví dụ: cá hồi"; SolidItem.OIL -> "Ví dụ: ô liu"; SolidItem.LARD -> "Ví dụ: heo"
+    }
+    override fun meals(n: Int) = "$n bữa"
+    override val solidPerDay = "Ăn dặm mỗi ngày (ml)"; override val solidByMonth = "Ăn dặm trung bình mỗi ngày theo tháng (ml)"
+    override fun solidSummary(avg: Int, days: Int) = if (days == 0) "Chưa có bữa ăn dặm nào trong khoảng này."
+        else "Trung bình $avg ml/ngày trong $days ngày có ăn dặm. Bấm vào một ngày để xem chi tiết."
+    override val previousMealDay = "Ngày ăn dặm trước"; override val nextMealDay = "Ngày ăn dặm sau"
     override val progress = "Biểu đồ"; override fun days(n: Int) = "$n ngày"
     override val oneMonth = "1 tháng"; override val threeMonths = "3 tháng"; override val oneYear = "1 năm"; override val twoYears = "2 năm"
     override val milkPerDay = "Sữa mỗi ngày (ml)"; override val noFeedings = "Chưa có cữ ăn nào trong khoảng này."
@@ -259,7 +321,7 @@ object Vi : Strings {
     override fun imported(added: Int, dupes: Int) = "Đã nhập $added mục" + (if (dupes > 0) ", bỏ qua $dupes mục đã có" else "") + "."
     override val about = "Thông tin"
     override fun version(name: String, code: Long) = "Phiên bản $name (bản dựng $code)"
-    override val aboutText = "BoSip: sữa, ti mẹ, bỉm và giấc ngủ. Dữ liệu nằm trên điện thoại và Google Sheet của bạn."
+    override val aboutText = "BoSip: sữa, ti mẹ, ăn dặm, bỉm và giấc ngủ. Dữ liệu nằm trên điện thoại và Google Sheet của bạn."
     override val checkUpdate = "Kiểm tra cập nhật"; override val checking = "Đang kiểm tra…"
     override val upToDate = "Bạn đang dùng bản mới nhất."
     override fun updateAvailable(name: String) = "Đã có phiên bản $name."

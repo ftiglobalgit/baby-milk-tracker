@@ -42,6 +42,8 @@ private val LocalDark = staticCompositionLocalOf { false }
 // These two are too dim on a dark card, so the dark theme has lighter ones.
 val PoopColor: Color @Composable get() = if (LocalDark.current) Color(0xFFBCA49B) else Color(0xFF8D6E63)
 val SleepColor: Color @Composable get() = if (LocalDark.current) Color(0xFFB39DDB) else Color(0xFF7E57C2)
+val ChaoColor: Color @Composable get() = if (LocalDark.current) Color(0xFF9CCC65) else Color(0xFF5B9A3C)
+val BotColor: Color @Composable get() = if (LocalDark.current) Color(0xFFF0B35E) else Color(0xFFDB8F2E)
 
 /** App colors. [choice] is null until the user picks a theme; the phone's own setting is used until then. */
 @Composable
