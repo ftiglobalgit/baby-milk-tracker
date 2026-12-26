@@ -115,7 +115,6 @@ function api_chart(key, startDate, endDate, includeMonthly) {
   var monthlyMode = includeMonthly !== false, cache = CacheService.getScriptCache();
   var cacheKey = chartCacheKey_(rev_(), monthlyMode, startDate, endDate), cached = cache.get(cacheKey);
   if (cached) { try { return JSON.parse(cached); } catch (ignore) {} }
-  timeStart_('chart', (monthlyMode ? 'monthly ' : 'daily ') + startDate + '..' + endDate);
   var out = withLock_(function () {
     var currentRev = rev_();
     cacheKey = chartCacheKey_(currentRev, monthlyMode, startDate, endDate);
@@ -139,10 +138,8 @@ function api_chart(key, startDate, endDate, includeMonthly) {
       result = { ok: true, monthly: monthly, rev: currentRev };
     }
     try { cache.put(cacheKey, JSON.stringify(result), 120); } catch (e) { /* Cache is optional; response remains valid. */ }
-    timeMark_('build');
     return result;
   });
-  timeEnd_();
   return out;
 }
 function readDateCached_(iso, revision) {
@@ -183,36 +180,26 @@ function onEdit(e) {
       var stamps = data.map(function (r) { return [r[0] && r[2] ? Date.now() : '']; });
       sh.getRange(first, COL.updated + 1, n, 1).setValues(stamps);
     }
-    timeStart_('hand edit', sh.getName());
     var touched = {}; touched[sh.getName()] = true;
     var changedTabs = readAll_(touched);
-    timeMark_('read');
     rebuildSummaries_(changedTabs.rows, touched);
-    timeMark_('summary');
     rebuildMonthlySummaries_(touched);
-    timeMark_('monthly');
     bumpRev_();
-    timeEnd_();
   } catch (err) { try { Logger.log('onEdit summary refresh failed: ' + err); } catch (ignore) {} }
 }
 
 function sync_(upserts, deletes, rev, scopeDate) {
   var changed = upserts.length > 0 || deletes.length > 0;
-  timeStart_(changed ? 'save' : 'load', upserts.length + ' up, ' + deletes.length + ' del');
-  var result = withLock_(function () {
-    timeMark_('lock');
-    if (!changed && rev && rev === rev_()) { timeMark_('rev'); return { ok: true, unchanged: true, rev: rev }; }
+  return withLock_(function () {
+    if (!changed && rev && rev === rev_()) return { ok: true, unchanged: true, rev: rev };
     var touched = changed ? applyChanges_(upserts, deletes) : {};
     // A resend of a change the Sheet already has (same or older timestamp) changes nothing:
     // skip the rebuild and keep the revision, so other phones don't download again.
-    if (changed && !Object.keys(touched).length) timeMark_('nothing new');
-    else if (changed) {
+    var nothingNew = !Object.keys(touched).length;
+    if (!nothingNew) {
       var changedTabs = readAll_(touched);
-      timeMark_('read');
       rebuildSummaries_(changedTabs.rows, touched);
-      timeMark_('summary');
       rebuildMonthlySummaries_(touched);
-      timeMark_('monthly');
       var nextRev = bumpRev_();
       var rows;
       if (!scopeDate) rows = readAll_().rows;
@@ -221,16 +208,11 @@ function sync_(upserts, deletes, rev, scopeDate) {
         rows = rowsForDate_(changedTabs.rows, scopeDate);
         try { CacheService.getScriptCache().put('day_v1_' + nextRev + '_' + scopeDate, JSON.stringify({ rows: rows }), 300); } catch (e) {}
       } else rows = readDateCached_(scopeDate, nextRev).rows;
-      timeMark_('day');
       return { ok: true, rows: rows, rev: nextRev };
     }
     var currentRev = rev_();
-    var out = { ok: true, rows: scopeDate ? readDateCached_(scopeDate, currentRev).rows : readAll_().rows, rev: currentRev };
-    timeMark_('day');
-    return out;
+    return { ok: true, rows: scopeDate ? readDateCached_(scopeDate, currentRev).rows : readAll_().rows, rev: currentRev };
   });
-  timeEnd_(result.unchanged ? 'unchanged' : '');
-  return result;
 }
 
 /** True when every tab that readDate_(iso) would read is among the touched tabs (or doesn't exist). */
@@ -248,39 +230,6 @@ function prevDay_(iso) {
   var d = new Date(iso + 'T00:00:00Z');
   d.setUTCDate(d.getUTCDate() - 1);
   return d.toISOString().slice(0, 10);
-}
-
-/**
- * Timing log (temporary, to find what makes a save slow). Each request adds one row to the
- * hidden tab _BoSipTimings: when, what, total ms, and ms per stage. Off by default; set TIMING_LOG = true to measure again.
- */
-var TIMING_LOG = false;
-const TIMING_SHEET = '_BoSipTimings';
-var timing_ = null;
-function timeStart_(action, detail) {
-  if (!TIMING_LOG) return;
-  var now = Date.now();
-  timing_ = { action: action, detail: detail || '', start: now, last: now, parts: [] };
-}
-function timeMark_(label) {
-  if (!timing_) return;
-  var now = Date.now();
-  timing_.parts.push(label + ' ' + (now - timing_.last));
-  timing_.last = now;
-}
-function timeEnd_(note) {
-  if (!timing_) return;
-  var t = timing_; timing_ = null;
-  try {
-    var ss = ss_(), sh = ss.getSheetByName(TIMING_SHEET);
-    if (!sh) {
-      sh = ss.insertSheet(TIMING_SHEET);
-      sh.getRange(1, 1, 1, 5).setValues([['When', 'Action', 'Total ms', 'Detail', 'Stages (ms)']]).setFontWeight('bold');
-      sh.hideSheet();
-    }
-    sh.appendRow([new Date(t.start), t.action, Date.now() - t.start, t.detail + (note ? ', ' + note : ''), t.parts.join(', ')]);
-    if (sh.getLastRow() > 500) sh.deleteRows(2, 250); // keep the log small
-  } catch (e) { /* the log must never break a sync */ }
 }
 
 /**
@@ -571,7 +520,6 @@ function mlFormat_(u) { return isBottle_(u.type) && u.approx ? APPROX_FORMAT : '
 function applyChanges_(upserts, deletes) {
   var requestedUids = upserts.map(function (u) { return u.uid; }).concat(deletes.map(function (d) { return typeof d === 'string' ? d : d.uid; }));
   var found = findUids_(requestedUids), where = found.where, tomb = found.tomb;
-  timeMark_('find');
   var toDelete = [], appends = {}, touched = {}, needSort = {};
   function touch(iso) { touched[tabName_(iso)] = true; touched[tabName_(nextDay_(iso))] = true; }
   upserts.forEach(function (u) {
@@ -614,7 +562,6 @@ function applyChanges_(upserts, deletes) {
     var m = name.match(MONTH_TAB);
     if (m) touch(m[2] + '-' + ('0' + m[1]).slice(-2) + '-28');
   });
-  timeMark_('update');
   // Deletes: remove just those A-G cells and shift the rows below up. Order stays sorted and the
   // I-P summary block next to it is not moved (it is rebuilt afterwards anyway).
   var bySheet = {};
@@ -628,7 +575,6 @@ function applyChanges_(upserts, deletes) {
       g.sheet.getRange(run.start, 1, run.count, NCOL).deleteCells(SpreadsheetApp.Dimension.ROWS);
     });
   });
-  timeMark_('delete');
   Object.keys(appends).forEach(function (name) {
     var a = appends[name], sh = tabFor_(a.date), start = dataRowCount_(sh) + 2;
     // Write the new rows in date/time order; the tab only needs a sort when they go before the last row.
@@ -643,13 +589,11 @@ function applyChanges_(upserts, deletes) {
     sh.getRange(start, 1, rows.length, NCOL).setValues(rows);
     sh.getRange(start, COL.ml + 1, rows.length, 1).setNumberFormats(formats);
   });
-  timeMark_('append');
   monthTabs_().forEach(function (sh) {
     if (!needSort[sh.getName()]) return;
     var n = dataRowCount_(sh);
     if (n > 1) sh.getRange(2, 1, n, NCOL).sort([{ column: 1, ascending: true }, { column: 2, ascending: true }]);
   });
-  timeMark_('sort');
   return touched;
 }
 /** Row numbers -> runs of consecutive rows, bottom run first so deleting one doesn't move the next. */
