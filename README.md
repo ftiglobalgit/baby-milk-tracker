@@ -13,6 +13,7 @@ A simple, offline Android app for parents to track how much milk a baby drinks e
 - **Breastfeeding**: log "ti mẹ" feedings with left / right side (old imported entries may have no side).
 - **Sleep log**: "Fell asleep" / "Woke up" buttons or start and end times; daily sleep hours (split at midnight).
 - **Language**: English or Tiếng Việt (Settings). Settings > About shows the app version.
+- **App icon** (Android): Settings has a default and a white outline icon, each in five sizes. The app switcher and the phone's settings keep the original icon.
 - **Diaper counter**: log Pee, Poop, or Both (Both counts once for each). Daily pee and poop counts are shown separately.
 - **Google Sheet sync** (optional): share the log between phones through your own Google Sheet, one tab per month (`12_2026`), with daily totals, a Keep-style note per day and a chart. Setup: [docs/google-sheet-setup.md](docs/google-sheet-setup.md).
 - **iPhone / web version**: opening the Sheet's web app URL in Safari gives the same tracker (Add to Home Screen). Source: `apps-script/page.html`, embedded into `Code.gs` with `python3 tools/embed_page.py`.

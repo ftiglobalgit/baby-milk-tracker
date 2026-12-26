@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher icon at 60% size. Not an adaptive icon: Android paints black behind those where they are transparent. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_launcher_badge"
+    android:inset="20%" />
