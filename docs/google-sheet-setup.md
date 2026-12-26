@@ -57,7 +57,7 @@ What the importer understands:
 | `bỉm ị`, `phọt`, `phọt cứt` | poop diaper (with `tè` on the same line it counts as both) |
 | a line with only a number, like `130` | bottle feeding with no time, placed at 12:00 |
 
-Lines it does not understand (for example `còn 280`) are listed in the preview and not imported.
+Lines it does not understand (for example `còn 280`), and `ăn dặm` lines, are listed in the preview and not imported.
 
 ## What the Sheet looks like
 
@@ -72,6 +72,12 @@ Each month tab (`12_2026`, `11_2026`, ...) has:
 - **Columns I-P**: totals per day (00:00 to 24:00): total ml, bottles, breastfeeds, hours of sleep (a sleep past midnight
   is split between the two days), pee, poop, and a note written in your Keep style, e.g. `2h40 20ml + bỉm tè`, `13h-15h30 ngủ`.
 - A column chart of ml per day.
+
+Solid food is in one tab of its own, **Ăn dặm**, for all months. It is created with the first meal and has one row per meal:
+Date, Time, Món (`cháo` or `bột`), ml, Rau (g), Rau gì, Thịt (g), Thịt gì, Dầu/mỡ (`dầu` or `mỡ`), Dầu/mỡ gì, id, Updated.
+You can edit rows or add them by hand here too; leave **id** empty. The ml in this tab are never added to the milk totals.
+It needs the `Code.gs` that came with version 4.0.26: with an older script the Android app keeps meals on the phone and sends
+them once the script is updated.
 
 ## Changing the script later
 

@@ -112,3 +112,28 @@ interface PrepDao {
     @Query("DELETE FROM preps WHERE id = :id")
     suspend fun hardDelete(id: Long)
 }
+
+@Dao
+interface SolidDao {
+    @Query("SELECT * FROM solids WHERE deleted = 0 AND timestamp >= :from AND timestamp < :to ORDER BY timestamp DESC")
+    fun between(from: Long, to: Long): Flow<List<SolidMeal>>
+
+    /** The latest meals, for the name suggestions. */
+    @Query("SELECT * FROM solids WHERE deleted = 0 ORDER BY timestamp DESC LIMIT 300")
+    fun recent(): Flow<List<SolidMeal>>
+
+    @Query("SELECT * FROM solids")
+    suspend fun all(): List<SolidMeal>
+
+    @Query("SELECT * FROM solids WHERE dirty = 1")
+    suspend fun dirty(): List<SolidMeal>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(meal: SolidMeal)
+
+    @Update
+    suspend fun update(meal: SolidMeal)
+
+    @Query("DELETE FROM solids WHERE id = :id")
+    suspend fun hardDelete(id: Long)
+}

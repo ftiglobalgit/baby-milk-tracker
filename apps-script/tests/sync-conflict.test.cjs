@@ -100,7 +100,7 @@ test("manual source-row edits rebuild daily summaries before bumping revision", 
 });
 test("date cache keys include both revision and selected date", () => {
   const source = sandbox.readDateCached_.toString();
-  assert.match(source, /'day_v1_' \+ revision \+ '_' \+ iso/);
+  assert.match(source, /'day_v2_' \+ revision \+ '_' \+ iso/);
   assert.match(source, /readDate_\(iso\)/);
 });
 test("web page JavaScript parses and includes cache-first Progress rendering", () => {

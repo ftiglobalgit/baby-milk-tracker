@@ -75,10 +75,14 @@ import com.babytracker.milk.data.Diaper
 import com.babytracker.milk.data.DiaperType
 import com.babytracker.milk.data.Feeding
 import com.babytracker.milk.data.Sleep
+import com.babytracker.milk.data.SolidBase
+import com.babytracker.milk.data.SolidFat
+import com.babytracker.milk.data.SolidMeal
 import com.babytracker.milk.data.startOfDay
 import com.babytracker.milk.data.toLocalDate
 import com.babytracker.milk.data.MilkPrep
 import androidx.compose.material.icons.filled.Blender
+import androidx.compose.material.icons.filled.RiceBowl
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableLongStateOf
 import kotlinx.coroutines.delay
@@ -92,6 +96,7 @@ private val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
 /** A row in the day's timeline. */
 private sealed interface Entry { val timestamp: Long; val key: String }
 private data class FeedEntry(val f: Feeding) : Entry { override val timestamp get() = f.timestamp; override val key get() = "f${f.id}" }
+private data class SolidEntry(val m: SolidMeal) : Entry { override val timestamp get() = m.timestamp; override val key get() = "m${m.id}" }
 private data class DiaperEntry(val d: Diaper) : Entry { override val timestamp get() = d.timestamp; override val key get() = "d${d.id}" }
 private data class SleepEntry(val s: Sleep) : Entry { override val timestamp get() = s.start; override val key get() = "s${s.id}" }
 /** Waking up is its own log line, so deleting it puts the baby back to sleep. */
@@ -117,12 +122,14 @@ fun DayScreen(
     val lastSleep by vm.lastSleep.collectAsStateWithLifecycle()
     val prepStatus by vm.prepStatus.collectAsStateWithLifecycle()
     val customAmounts by vm.customAmounts.collectAsStateWithLifecycle()
+    val tipSource by vm.tipSource.collectAsStateWithLifecycle()
     val buttonSpot by vm.addButtonSpot.collectAsStateWithLifecycle()
     val isToday = day.date == LocalDate.now()
     val zone = ZoneId.systemDefault()
     val dayFmt = remember(t) { DateTimeFormatter.ofPattern("EEE, d MMM yyyy", t.locale) }
 
     var editFeeding by remember { mutableStateOf<Feeding?>(null) }
+    var editSolid by remember { mutableStateOf<SolidMeal?>(null) }
     var editDiaper by remember { mutableStateOf<Diaper?>(null) }
     var editSleep by remember { mutableStateOf<Sleep?>(null) }
     var editWake by remember { mutableStateOf<Sleep?>(null) }
@@ -135,7 +142,7 @@ fun DayScreen(
         (day.feedings.map { FeedEntry(it) } + day.diapers.map { DiaperEntry(it) } +
             day.sleeps.filter { it.end != null && it.end in from until to }.map { WakeEntry(it) } + // before its sleep when equal
             day.sleeps.filter { it.start in from until to }.map { SleepEntry(it) } +
-            day.preps.map { PrepEntry(it) })
+            day.preps.map { PrepEntry(it) } + day.solids.map { SolidEntry(it) })
             .sortedByDescending { it.timestamp }
     }
 
@@ -188,6 +195,11 @@ fun DayScreen(
                             style = MaterialTheme.typography.bodyMedium)
                     }
                 } }
+            }
+            item {
+                TileCard(Icons.Filled.RiceBowl, ChaoColor, t.solid, trailing = {
+                    TextButton(onClick = { editSolid = SolidMeal(timestamp = defaultTimestamp()) }) { Text(t.addSolid) }
+                }) { SolidTotals(day.solids, day.date) }
             }
             item {
                 // Prepared bottle: when it was made and until when it can be used.
@@ -311,6 +323,13 @@ fun DayScreen(
                         },
                         onClick = { editFeeding = e.f },
                     )
+                    is SolidEntry -> EntryRow(
+                        time = formatTime(e.timestamp),
+                        title = "${t.solidBase(e.m.base)} ${e.m.amountMl} ml",
+                        details = t.solidLines(e.m),
+                        icon = { Icon(Icons.Filled.RiceBowl, null, tint = if (e.m.base == SolidBase.BOT) BotColor else ChaoColor) },
+                        onClick = { editSolid = e.m },
+                    )
                     is PrepEntry -> EntryRow(
                         time = formatTime(e.timestamp),
                         title = t.prepEntry,
@@ -361,15 +380,26 @@ fun DayScreen(
         }
     }
 
-    editFeeding?.let { f ->
+    val feeding = editFeeding; val solid = editSolid
+    if (feeding != null || solid != null) {
+        fun close() { editFeeding = null; editSolid = null }
+        val time = feeding?.timestamp ?: solid!!.timestamp
         FeedingDialog(
-            initial = f,
+            initial = feeding ?: Feeding(timestamp = time, amountMl = 0),
+            solid = solid ?: SolidMeal(timestamp = time).takeIf { feeding?.id == 0L },
+            startWithSolid = solid != null,
+            solidTips = { base, item -> vm.solidTips(tipSource, base, item) },
+            onSaveSolid = { vm.saveSolid(it); close() },
             customAmounts = customAmounts,
             onAddAmount = vm::addCustomAmount,
             onRemoveAmount = vm::removeCustomAmount,
-            onDismiss = { editFeeding = null },
-            onSave = { vm.saveFeeding(it); editFeeding = null },
-            onDelete = if (f.id != 0L) ({ vm.deleteFeeding(f); editFeeding = null }) else null,
+            onDismiss = ::close,
+            onSave = { vm.saveFeeding(it); close() },
+            onDelete = when {
+                solid != null && solid.id != 0L -> ({ vm.deleteSolid(solid); close() })
+                feeding != null && feeding.id != 0L -> ({ vm.deleteFeeding(feeding); close() })
+                else -> null
+            },
         )
     }
     editDiaper?.let { d ->
@@ -411,6 +441,24 @@ fun defaultTimeFor(date: LocalDate): Long {
     val zone = ZoneId.systemDefault()
     return if (date == LocalDate.now()) System.currentTimeMillis()
     else date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+}
+
+/** "150 ml cháo", then the number of meals, the grams, and whether oil or fat was used. */
+@Composable
+private fun SolidTotals(meals: List<SolidMeal>, date: LocalDate) {
+    val t = LocalStrings.current
+    if (meals.isEmpty()) {
+        Text(t.noSolid, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    val total = SolidBase.entries.map { b -> b to meals.filter { it.base == b }.sumOf { it.amountMl } }.filter { it.second > 0 }
+        .joinToString(" + ") { (b, ml) -> "$ml ml ${t.solidBase(b).lowercase()}" }
+    val veg = meals.sumOf { it.vegG }; val meat = meals.sumOf { it.meatG }
+    val parts = listOfNotNull(t.meals(meals.size), "${t.veg.lowercase()} $veg g".takeIf { veg > 0 }, "${t.meat.lowercase()} $meat g".takeIf { meat > 0 }) +
+        SolidFat.entries.filter { f -> meals.any { it.fat == f } }.map { t.solidFat(it).lowercase() }
+    Text(total, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.popOnChange(total, date))
+    Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** Card with a round tinted icon badge and a title, used for prep, sleep and diapers. */
@@ -470,7 +518,7 @@ private fun DiaperTile(label: String, value: Int, date: LocalDate, color: Color,
 }
 
 @Composable
-private fun EntryRow(time: String, title: String, icon: @Composable () -> Unit, onClick: () -> Unit) {
+private fun EntryRow(time: String, title: String, icon: @Composable () -> Unit, details: List<String> = emptyList(), onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -478,7 +526,10 @@ private fun EntryRow(time: String, title: String, icon: @Composable () -> Unit, 
         Text(time, style = MaterialTheme.typography.titleMedium, modifier = Modifier.width(if (time.length > 5) 110.dp else 64.dp))
         icon()
         Spacer(Modifier.width(12.dp))
-        Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            details.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
     }
 }
 

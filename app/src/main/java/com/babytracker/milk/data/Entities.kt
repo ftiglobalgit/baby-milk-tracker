@@ -81,3 +81,28 @@ object MilkRules {
     fun expiry(prep: Long, touchedAt: Long?): Long =
         prep + if (touchedAt != null) AFTER_TOUCH_MS else UNTOUCHED_MS
 }
+
+/** What a solid meal is made of. [code] is how it is written in sync messages. */
+enum class SolidBase(val code: String) { CHAO("chao"), BOT("bot") }
+
+enum class SolidFat(val code: String) { OIL("dau"), LARD("mo") }
+
+/** One solid meal ("ăn dặm"): cháo or bột in ml, vegetables and meat in grams, and oil or fat. Never counted as milk. */
+@Entity(tableName = "solids", indices = [Index(value = ["uid"], unique = true)])
+data class SolidMeal(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val timestamp: Long,
+    val base: SolidBase = SolidBase.CHAO,
+    val amountMl: Int = 0,
+    /** Grams; 0 = not logged. */
+    val vegG: Int = 0,
+    val vegName: String = "",
+    val meatG: Int = 0,
+    val meatName: String = "",
+    val fat: SolidFat? = null,
+    val fatName: String = "",
+    val uid: String = newUid(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val dirty: Boolean = true,
+    val deleted: Boolean = false,
+)

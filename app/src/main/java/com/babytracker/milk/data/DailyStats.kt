@@ -14,6 +14,9 @@ data class DayStat(
     val poop: Int,
     val sleepMinutes: Int = 0,
     val breastfeeds: Int = 0,
+    /** Solid food, ml. */
+    val chao: Int = 0,
+    val bot: Int = 0,
 )
 
 /** Minutes of [sleeps] that fall inside [date] (00:00 to 24:00). Ongoing sleeps count up to [now]. */

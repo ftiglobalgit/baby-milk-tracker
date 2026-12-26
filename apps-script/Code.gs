@@ -20,6 +20,9 @@
  *        "pha sữa" rows are bottle preparation times (not counted as feeding).
  *        Leave id empty; the script fills it.
  *   I-P  totals per day (00:00 to 24:00) with a note in Keep style, plus a chart. Rebuilt on every sync.
+ *
+ * Solid food (ăn dặm) has its own tab, "Ăn dặm", shared by all months: one row per meal, one column per item.
+ * You can edit or add rows there by hand too; leave id and Updated empty.
  */
 
 const SECRET = 'change-me';
@@ -35,7 +38,7 @@ const MONTH_TAB = /^(\d{1,2})_(\d{4})$/;
 function doGet(e) {
   if (e && e.parameter && e.parameter.key !== undefined) {
     if (e.parameter.key !== SECRET) return json_({ ok: false, error: 'wrong key' });
-    return json_(withLock_(function () { return { ok: true, rows: readAll_().rows }; }));
+    return json_(withLock_(function () { return { ok: true, rows: readAll_().rows, solids: solidRows_() }; }));
   }
   var url = ScriptApp.getService().getUrl() || '';
   var out = HtmlService.createHtmlOutput(pageHtml_().replace('__EXEC_URL__', url).replace('__PAGE_SRC__', pageSrc_))
@@ -53,7 +56,7 @@ function doGet(e) {
  * Set AUTO_UPDATE = false to always use the embedded page.
  */
 var AUTO_UPDATE = true;
-var API_VERSION = 6; // daily summary reads, date cache and revision-aware charts
+var API_VERSION = 7; // solid food (ăn dặm) tab, suggestions and chart data
 var PAGE_URL = 'https://raw.githubusercontent.com/ftiglobalgit/baby-milk-tracker/main/apps-script/page.html';
 
 var pageSrc_ = 'built-in';
@@ -107,7 +110,7 @@ function api_save(key, upserts, deletes, date) {
 }
 
 function chartCacheKey_(revision, monthlyMode, startDate, endDate) {
-  return 'chart_v6_' + revision + '_' + (monthlyMode ? 'm' : 'd') + '_' + startDate + '_' + endDate;
+  return 'chart_v7_' + revision + '_' + (monthlyMode ? 'm' : 'd') + '_' + startDate + '_' + endDate;
 }
 function api_chart(key, startDate, endDate, includeMonthly) {
   if (key !== SECRET) return { ok: false, error: 'wrong key' };
@@ -123,7 +126,7 @@ function api_chart(key, startDate, endDate, includeMonthly) {
     var result;
     if (!monthlyMode) {
       // Daily chart reads the precomputed I-P daily summaries instead of rescanning raw A-G logs.
-      result = { ok: true, daily: readChartDays_(startDate, endDate), rev: currentRev };
+      result = { ok: true, daily: readChartDays_(startDate, endDate), solids: solidRows_(startDate, endDate), rev: currentRev };
     } else {
       // Closed months use the monthly summary tab; the current month is averaged from I-P daily summaries.
       refreshClosedMonthSummaries_();
@@ -135,7 +138,7 @@ function api_chart(key, startDate, endDate, includeMonthly) {
         monthly = monthly.filter(function (m) { return m.month !== current; });
         monthly.push({ month: current, ml: a.milk, mlN: a.milkDays, pee: a.pee, poop: a.poop, dN: a.diaperDays, sleep: 0, sN: 0 });
       }
-      result = { ok: true, monthly: monthly, rev: currentRev };
+      result = { ok: true, monthly: monthly, solidMonthly: solidMonths_(readSolids_()), rev: currentRev };
     }
     try { cache.put(cacheKey, JSON.stringify(result), 120); } catch (e) { /* Cache is optional; response remains valid. */ }
     return result;
@@ -143,9 +146,9 @@ function api_chart(key, startDate, endDate, includeMonthly) {
   return out;
 }
 function readDateCached_(iso, revision) {
-  var cache = CacheService.getScriptCache(), key = 'day_v1_' + revision + '_' + iso, cached = cache.get(key);
+  var cache = CacheService.getScriptCache(), key = 'day_v2_' + revision + '_' + iso, cached = cache.get(key);
   if (cached) { try { return JSON.parse(cached); } catch (ignore) {} }
-  var result = readDate_(iso);
+  var result = withSolids_({ rows: readDate_(iso).rows }, iso);
   try { cache.put(key, JSON.stringify(result), 300); } catch (e) { /* Large day payloads bypass cache. */ }
   return result;
 }
@@ -172,6 +175,7 @@ function onEdit(e) {
   try {
     if (!e || !e.range) return;
     var range = e.range, sh = range.getSheet();
+    if (sh.getName() === SOLID_SHEET) return onSolidEdit_(sh, range);
     if (monthKey_(sh.getName()) === null || range.getColumn() > NCOL || range.getLastColumn() < 1) return;
     // Hand edits to source columns A-G must refresh both daily and monthly derived summaries.
     var first = Math.max(2, range.getRow()), last = range.getLastRow();
@@ -191,8 +195,8 @@ function onEdit(e) {
 function sync_(upserts, deletes, rev, scopeDate) {
   var changed = upserts.length > 0 || deletes.length > 0;
   return withLock_(function () {
-    if (!changed && rev && rev === rev_()) return { ok: true, unchanged: true, rev: rev };
-    var touched = changed ? applyChanges_(upserts, deletes) : {};
+    if (!changed && rev && rev === rev_()) return { ok: true, api: API_VERSION, unchanged: true, rev: rev };
+    var touched = changed ? applyAll_(upserts, deletes) : {};
     // A resend of a change the Sheet already has (same or older timestamp) changes nothing:
     // skip the rebuild and keep the revision, so other phones don't download again.
     var nothingNew = !Object.keys(touched).length;
@@ -201,17 +205,18 @@ function sync_(upserts, deletes, rev, scopeDate) {
       rebuildSummaries_(changedTabs.rows, touched);
       rebuildMonthlySummaries_(touched);
       var nextRev = bumpRev_();
-      var rows;
-      if (!scopeDate) rows = readAll_().rows;
+      var day;
+      if (!scopeDate) day = { rows: readAll_().rows, solids: solidRows_() };
       else if (coversDate_(touched, scopeDate)) {
         // The touched tabs were just read: answer from memory instead of reading the day again.
-        rows = rowsForDate_(changedTabs.rows, scopeDate);
-        try { CacheService.getScriptCache().put('day_v1_' + nextRev + '_' + scopeDate, JSON.stringify({ rows: rows }), 300); } catch (e) {}
-      } else rows = readDateCached_(scopeDate, nextRev).rows;
-      return { ok: true, rows: rows, rev: nextRev };
+        day = withSolids_({ rows: rowsForDate_(changedTabs.rows, scopeDate) }, scopeDate);
+        try { CacheService.getScriptCache().put('day_v2_' + nextRev + '_' + scopeDate, JSON.stringify(day), 300); } catch (e) {}
+      } else day = readDateCached_(scopeDate, nextRev);
+      return { ok: true, api: API_VERSION, rows: day.rows, solids: day.solids, tips: day.tips, rev: nextRev };
     }
     var currentRev = rev_();
-    return { ok: true, rows: scopeDate ? readDateCached_(scopeDate, currentRev).rows : readAll_().rows, rev: currentRev };
+    var same = scopeDate ? readDateCached_(scopeDate, currentRev) : { rows: readAll_().rows, solids: solidRows_() };
+    return { ok: true, api: API_VERSION, rows: same.rows, solids: same.solids, tips: same.tips, rev: currentRev };
   });
 }
 
@@ -234,6 +239,7 @@ function prevDay_(iso) {
 
 /**
  * Body: { key, upserts: [{uid, date:'yyyy-MM-dd', time:'HH:mm', type, ml, updated, end:'HH:mm'}], deletes: [uid] }
+ * A solid meal is an upsert that also has solid: {base, ml, veg, vegName, meat, meatName, fat, fatName} (see readSolids_).
  * Applies the changes, then returns every row so the phone can mirror the sheet.
  */
 function doPost(e) {
@@ -385,8 +391,8 @@ function readAll_(onlyTabs) {
 function findUids_(uids) {
   var wanted = {};
   uids.forEach(function (uid) { if (uid) wanted[String(uid)] = true; });
-  var where = {}, tomb = { sheet: null, map: {} }, keys = Object.keys(wanted);
-  if (!keys.length) return { where: where, tomb: tomb };
+  var where = {}, keys = Object.keys(wanted);
+  if (!keys.length) return { where: where, tomb: { sheet: null, map: {} } };
   var monthNames = {};
   monthTabs_().forEach(function (sh) { monthNames[sh.getName()] = true; });
   for (var i = 0; i < keys.length; i += 50) {
@@ -403,8 +409,15 @@ function findUids_(uids) {
         }
       });
   }
+  return { where: where, tomb: findTombstones_(keys) };
+}
+/** Deletions already recorded for these UIDs: { sheet, map: { uid: {updated, row} } }. */
+function findTombstones_(uids) {
+  var tomb = { sheet: null, map: {} }, wanted = {};
+  uids.forEach(function (uid) { if (uid) wanted[String(uid)] = true; });
+  var keys = Object.keys(wanted);
   // _BoSipDeleted is hidden, so it gets its own search rather than relying on the spreadsheet-wide one.
-  var tsh = ss_().getSheetByName(TOMBSTONE_SHEET);
+  var tsh = keys.length ? ss_().getSheetByName(TOMBSTONE_SHEET) : null;
   if (tsh && tsh.getLastRow() > 1) {
     tomb.sheet = tsh;
     var ids = tsh.getRange(2, 1, tsh.getLastRow() - 1, 1);
@@ -416,7 +429,7 @@ function findUids_(uids) {
         });
     }
   }
-  return { where: where, tomb: tomb };
+  return tomb;
 }
 /** Regex matching any of the UIDs exactly. */
 function uidPattern_(uids) {
@@ -633,6 +646,192 @@ function classify_(type) {
   return 'bottle';
 }
 
+/**
+ * Solid food (ăn dặm). One tab for all months: there are only a few meals a day, and the suggestions
+ * have to look back over several months. In the apps a meal is
+ *   { uid, date, time, type: 'ăn dặm', updated, solid: { base: 'chao'|'bot', ml, veg, vegName, meat, meatName, fat: ''|'dau'|'mo', fatName } }
+ * where veg and meat are grams.
+ */
+const SOLID_SHEET = 'Ăn dặm';
+const SOLID_TYPE = 'ăn dặm';
+const SOLID_HEADERS = ['Date', 'Time', 'Món', 'ml', 'Rau (g)', 'Rau gì', 'Thịt (g)', 'Thịt gì', 'Dầu/mỡ', 'Dầu/mỡ gì', 'id', 'Updated'];
+const SOLID_FORMATS = ['dd/MM/yyyy', '@', '@', '0', '0', '@', '0', '@', '@', '@', '@', '0'];
+const SOLID_UID = 10; // column K, counted from 0
+
+/** Gets or creates the tab. It is created on the first meal (or by setup). */
+function solidSheet_() {
+  var ss = ss_(), sh = ss.getSheetByName(SOLID_SHEET);
+  if (sh) return sh;
+  sh = ss.insertSheet(SOLID_SHEET, ss.getSheets().length);
+  sh.getRange(1, 1, 1, SOLID_HEADERS.length).setValues([SOLID_HEADERS]).setFontWeight('bold');
+  sh.setFrozenRows(1);
+  SOLID_FORMATS.forEach(function (f, i) { sh.getRange(2, i + 1, sh.getMaxRows() - 1, 1).setNumberFormat(f); });
+  return sh;
+}
+
+/** "30", 30 or "30g" -> 30; anything else -> 0. */
+function solidNumber_(v) { return Math.max(0, Math.round(parseFloat(String(v).replace(',', '.')) || 0)); }
+/** One line, at most 100 characters, and never a formula. */
+function solidName_(v) { return String(v === null || v === undefined ? '' : v).replace(/\s+/g, ' ').replace(/^[\s=+]+/, '').trim().slice(0, 100).trim(); }
+function solidBase_(v) { return /\bbot\b/.test(simplify_(v)) ? 'bot' : 'chao'; }
+function solidFat_(v) { var s = simplify_(v); return /\bmo\b/.test(s) ? 'mo' : /\bdau\b/.test(s) ? 'dau' : ''; }
+
+/** Sheet cells -> meal, or null for an empty or unreadable row. */
+function solidFromCells_(r) {
+  var date = fromSheetDate_(r[0]);
+  var o = { base: solidBase_(r[2]), ml: solidNumber_(r[3]), veg: solidNumber_(r[4]), vegName: solidName_(r[5]),
+    meat: solidNumber_(r[6]), meatName: solidName_(r[7]), fat: solidFat_(r[8]), fatName: solidName_(r[9]) };
+  if (!date || !(o.ml || o.veg || o.meat || o.vegName || o.meatName || o.fat)) return null;
+  return { uid: String(r[SOLID_UID] || ''), date: date, time: fromSheetTime_(r[1]) || '12:00', type: SOLID_TYPE, ml: 0,
+    updated: Number(r[SOLID_UID + 1]) || 0, solid: o };
+}
+function solidToCells_(u, updated) {
+  var o = u.solid || {}, fat = solidFat_(o.fat || '');
+  return [toSheetDate_(u.date), u.time, solidBase_(o.base || '') === 'bot' ? 'bột' : 'cháo', solidNumber_(o.ml),
+    solidNumber_(o.veg) || '', solidName_(o.vegName), solidNumber_(o.meat) || '', solidName_(o.meatName),
+    fat === 'mo' ? 'mỡ' : fat === 'dau' ? 'dầu' : '', fat ? solidName_(o.fatName) : '', String(u.uid), updated];
+}
+
+/** Every meal, oldest first. The tab is read once per request. Rows typed by hand get an id. */
+function readSolids_() {
+  if (memo_.solids) return memo_.solids;
+  var sh = ss_().getSheetByName(SOLID_SHEET), out = [], n = sh ? sh.getLastRow() - 1 : 0;
+  if (n > 0) {
+    sh.getRange(2, 1, n, SOLID_HEADERS.length).getValues().forEach(function (r, i) {
+      var m = solidFromCells_(r);
+      if (!m) return;
+      if (!m.uid) {
+        m.uid = Utilities.getUuid(); m.updated = Date.now();
+        sh.getRange(i + 2, SOLID_UID + 1, 1, 2).setValues([[m.uid, m.updated]]);
+      }
+      m.row = i + 2;
+      out.push(m);
+    });
+  }
+  out.sort(function (a, b) { return (a.date + a.time).localeCompare(b.date + b.time); });
+  return memo_.solids = out;
+}
+/** Meals from one date to another (all of them when no dates are given), as sent to the apps. */
+function solidRows_(from, to) {
+  return readSolids_().filter(function (m) { return !from || (m.date >= from && m.date <= to); }).map(function (m) {
+    return { uid: m.uid, date: m.date, time: m.time, type: m.type, ml: 0, updated: m.updated, solid: m.solid };
+  });
+}
+/** Adds the day's meals and the suggestions to a one-day reply. */
+function withSolids_(day, iso) {
+  day.solids = solidRows_(iso, iso);
+  day.tips = solidTips_(readSolids_());
+  return day;
+}
+
+/**
+ * Names to suggest: for cháo and for bột separately, the 5 most recent days that have a name for each item.
+ * { chao: { veg: [[date, name], ...], meat: [...], dau: [...], mo: [...] }, bot: {...} }; the day's last meal wins.
+ */
+function solidTips_(meals) {
+  var out = {};
+  ['chao', 'bot'].forEach(function (b) { out[b] = { veg: [], meat: [], dau: [], mo: [] }; });
+  meals.slice().sort(function (a, b) { return (b.date + b.time).localeCompare(a.date + a.time); }).forEach(function (m) {
+    var o = m.solid, t = out[o.base];
+    function add(list, name) {
+      if (name && list.length < 5 && !list.some(function (x) { return x[0] === m.date; })) list.push([m.date, name]);
+    }
+    add(t.veg, o.vegName); add(t.meat, o.meatName);
+    if (o.fat) add(t[o.fat], o.fatName);
+  });
+  return out;
+}
+
+/** Average ml of cháo and bột a day, per month, over the days that have a meal. */
+function solidMonths_(meals) {
+  var by = {};
+  meals.forEach(function (m) {
+    var k = m.date.slice(0, 7), x = by[k] = by[k] || { chao: 0, bot: 0, days: {} };
+    x[m.solid.base] += m.solid.ml; x.days[m.date] = true;
+  });
+  return Object.keys(by).sort().map(function (k) {
+    var n = Object.keys(by[k].days).length;
+    return { month: k, chao: Math.round(by[k].chao / n), bot: Math.round(by[k].bot / n), days: n };
+  });
+}
+
+/** "ăn dặm: cháo 150ml, rau 20g (bí đỏ), thịt 30g (cá hồi), dầu (ô liu)" for the daily note. */
+function solidText_(o) {
+  function named(s, name) { return s + (name ? ' (' + name + ')' : ''); }
+  var parts = [(o.base === 'bot' ? 'bột' : 'cháo') + ' ' + o.ml + 'ml'];
+  if (o.veg || o.vegName) parts.push(named('rau' + (o.veg ? ' ' + o.veg + 'g' : ''), o.vegName));
+  if (o.meat || o.meatName) parts.push(named('thịt' + (o.meat ? ' ' + o.meat + 'g' : ''), o.meatName));
+  if (o.fat) parts.push(named(o.fat === 'mo' ? 'mỡ' : 'dầu', o.fatName));
+  return SOLID_TYPE + ': ' + parts.join(', ');
+}
+
+/** Sends meals to their own tab and everything else to the month tabs. Returns the touched month tabs. */
+function applyAll_(upserts, deletes) {
+  var meals = upserts.filter(function (u) { return u.solid; }), others = upserts.filter(function (u) { return !u.solid; });
+  var known = {};
+  if (deletes.length) readSolids_().forEach(function (m) { known[m.uid] = true; });
+  function isMeal(d) { return known[typeof d === 'string' ? d : String(d.uid || '')]; }
+  var mealDeletes = deletes.filter(isMeal), otherDeletes = deletes.filter(function (d) { return !isMeal(d); });
+  var touched = others.length || otherDeletes.length ? applyChanges_(others, otherDeletes) : {};
+  if (meals.length || mealDeletes.length) applySolids_(meals, mealDeletes).forEach(function (date) { touched[tabName_(date)] = true; });
+  return touched;
+}
+
+/** Same rules as applyChanges_ (newest change wins, a deleted id never comes back). Returns the changed dates. */
+function applySolids_(upserts, deletes) {
+  var where = {}, dates = {}, rows = [], gone = {}, needSort = false;
+  var all = readSolids_(), last = all.length ? all[all.length - 1] : null, lastKey = last ? last.date + ' ' + last.time : '';
+  all.forEach(function (m) { where[m.uid] = m; });
+  var tomb = findTombstones_(upserts.concat(deletes).map(function (x) { return typeof x === 'string' ? x : x.uid; }));
+  var sh = solidSheet_();
+  upserts.forEach(function (u) {
+    var uid = String(u.uid || ''), incoming = Number(u.updated) || Date.now(), at = where[uid];
+    if (!uid || !shouldApplyUpsert_(incoming, at ? at.updated : 0, !!tomb.map[uid])) return;
+    dates[u.date] = true;
+    if (at) {
+      dates[at.date] = true;
+      if (at.date !== u.date || at.time !== u.time) needSort = true;
+      sh.getRange(at.row, 1, 1, SOLID_HEADERS.length).setNumberFormats([SOLID_FORMATS]).setValues([solidToCells_(u, incoming)]);
+    } else {
+      if (appendNeedsSort_(lastKey, u.date + ' ' + u.time)) needSort = true;
+      lastKey = u.date + ' ' + u.time;
+      rows.push(solidToCells_(u, incoming));
+    }
+  });
+  if (rows.length) {
+    sh.getRange(sh.getLastRow() + 1, 1, rows.length, SOLID_HEADERS.length)
+      .setNumberFormats(rows.map(function () { return SOLID_FORMATS; })).setValues(rows);
+  }
+  deletes.forEach(function (item) {
+    var uid = typeof item === 'string' ? item : String(item.uid || ''), at = where[uid], old = tomb.map[uid];
+    if (!at) return;
+    var incoming = typeof item === 'string' ? deleteTimestamp_(at.updated, old ? old.updated : 0, Date.now()) : (Number(item.updated) || Date.now());
+    if (!shouldApplyDelete_(incoming, at.updated, 0)) return;
+    gone[at.row] = true; dates[at.date] = true;
+    putTombstone_(tomb, uid, incoming);
+  });
+  rowRuns_(Object.keys(gone).map(Number)).forEach(function (run) {
+    sh.getRange(run.start, 1, run.count, SOLID_HEADERS.length).deleteCells(SpreadsheetApp.Dimension.ROWS);
+  });
+  var n = sh.getLastRow() - 1;
+  if (needSort && n > 1) sh.getRange(2, 1, n, SOLID_HEADERS.length).sort([{ column: 1, ascending: true }, { column: 2, ascending: true }]);
+  memo_.solids = null; // read again with the changes
+  return Object.keys(dates);
+}
+
+/** A hand edit on the Ăn dặm tab: stamp the rows, refresh the daily notes and tell the phones to download again. */
+function onSolidEdit_(sh, range) {
+  if (range.getColumn() > SOLID_UID) return;
+  var first = Math.max(2, range.getRow()), last = range.getLastRow();
+  if (last < first) return;
+  var cells = sh.getRange(first, 1, last - first + 1, SOLID_HEADERS.length).getValues();
+  sh.getRange(first, SOLID_UID + 2, cells.length, 1).setValues(cells.map(function (r) { return [solidFromCells_(r) ? Date.now() : '']; }));
+  var touched = {};
+  cells.forEach(function (r) { var date = fromSheetDate_(r[0]); if (date) touched[tabName_(date)] = true; });
+  if (Object.keys(touched).length) rebuildSummaries_(readAll_(touched).rows, touched);
+  bumpRev_();
+}
+
 const MONTHLY_SUMMARY_SHEET = 'Monthly';
 const LEGACY_MONTHLY_SUMMARY_SHEET = '_BoSipMonthly';
 const MONTHLY_SUMMARY_HEADERS = ['Month','Milk avg (ml/day)','Milk days','Pee avg/day','Poop avg/day','Diaper days','Sleep avg (min/day)','Sleep days'];
@@ -665,10 +864,12 @@ function rebuildMonthlySummaries_(onlyTabs){
   monthTabs_().forEach(function(sh){
     if(onlyTabs&&!onlyTabs[sh.getName()])return;
     var month=monthIso_(sh.getName());if(!month||month>=current)return;
-    var n=dataRowCount_(sh),values=n?sh.getRange(2,SUMMARY_COL,n,7).getValues().filter(function(r){return fromSheetDate_(r[0]).slice(0,7)===month;}):[];
+    var n=summaryRowCount_(sh),values=sh.getRange(2,SUMMARY_COL,n,7).getValues().filter(function(r){return fromSheetDate_(r[0]).slice(0,7)===month;});
     writeMonthlySummary_(month,values);
   });
 }
+/** Rows to read for the daily totals: a day with only solid meals has a total but no row in A-G. */
+function summaryRowCount_(sh){return Math.min(Math.max(dataRowCount_(sh),32),sh.getMaxRows()-1);}
 function refreshClosedMonthSummaries_(){
   var current=Utilities.formatDate(new Date(),tz_(),'yyyy-MM'),summary=monthlySummarySheet_(),last=summary.getLastRow(),known={};
   if(last>1)summary.getRange(2,1,last-1,1).getValues().forEach(function(r){var month=normalizeMonthValue_(r[0]);if(month)known[month]=true;});
@@ -680,7 +881,7 @@ function readChartDays_(startDate,endDate){
   var out=[];
   monthTabs_().forEach(function(sh){
     var month=monthIso_(sh.getName());if(!month||month>endDate.slice(0,7)||month<startDate.slice(0,7))return;
-    var n=dataRowCount_(sh);if(!n)return;
+    var n=summaryRowCount_(sh);
     sh.getRange(2,SUMMARY_COL,n,7).getValues().forEach(function(r){
       var date=fromSheetDate_(r[0]);if(date>=startDate&&date<=endDate)out.push({date:date,ml:Number(r[1])||0,bottles:Number(r[2])||0,sleep:Math.round((Number(r[4])||0)*60),pee:Number(r[5])||0,poop:Number(r[6])||0});
     });
@@ -727,8 +928,14 @@ function rebuildSummaries_(rows, onlyTabs) {
     var tab = byTab[tabName_(date)] = byTab[tabName_(date)] || {};
     return tab[date] || (tab[date] = { ml: 0, approx: false, bottles: 0, breast: 0, sleep: 0, sleepParts: [], pee: 0, poop: 0, lines: {}, order: [] });
   }
-  rows.slice().sort(function (a, b) { return (a.date + a.time).localeCompare(b.date + b.time); }).forEach(function (r) {
+  rows.concat(readSolids_()).sort(function (a, b) { return (a.date + a.time).localeCompare(b.date + b.time); }).forEach(function (r) {
     var d = dayOf(r.date);
+    if (r.solid) { // a meal gets its own line and never counts as milk
+      var mealKey = r.time + '#solid' + d.order.length;
+      d.lines[mealKey] = [keepTime_(r.time) + ' ' + solidText_(r.solid)];
+      d.order.push(mealKey);
+      return;
+    }
     var kind = classify_(r.type);
     var part;
     if (kind === 'sleep') {
@@ -781,7 +988,7 @@ function rebuildSummaries_(rows, onlyTabs) {
       });
       if (cb > ca) d.sleep += cb - ca;
       var note = d.order.map(function (t) {
-        if (/#(sleep|feed)/.test(t)) return d.lines[t][0];
+        if (/#(sleep|feed|solid)/.test(t)) return d.lines[t][0];
         return keepTime_(t) + ' ' + d.lines[t].sort(function (a, b) { return rank(a) - rank(b); }).join(' + ');
       }).join('\n');
       out.push([toSheetDate_(date), d.ml, d.bottles, d.breast, Math.round(d.sleep / 6) / 10, d.pee, d.poop, note]);
@@ -815,6 +1022,7 @@ function rebuildSummaries_(rows, onlyTabs) {
 function setup() {
   var all = readAll_();
   rebuildSummaries_(all.rows);
+  solidSheet_();
   Logger.log('OK, ' + all.rows.length + ' entries in ' + monthTabs_().length + ' month tabs.');
 }
 
@@ -825,9 +1033,9 @@ const PAGE_HTML = String.raw`<!DOCTYPE html>
 <meta charset="utf-8">
 <title>BoSip</title>
 <style>
-  :root { color-scheme:light; --onp:#fff; --p:#3A6FC4; --pee:#E0A800; --poop:#8D6E63; --sleep:#7E57C2; --breast:#D9694E; --prep:#26A69A; --awake:#F2B630; --err:#d33; --bg:#f6f7fb; --card:#fff; --fg:#1b1c1f; --mute:#666; --line:#e3e5ea; }
+  :root { color-scheme:light; --onp:#fff; --p:#3A6FC4; --pee:#E0A800; --poop:#8D6E63; --sleep:#7E57C2; --breast:#D9694E; --prep:#26A69A; --awake:#F2B630; --chao:#5B9A3C; --bot:#DB8F2E; --err:#d33; --bg:#f6f7fb; --card:#fff; --fg:#1b1c1f; --mute:#666; --line:#e3e5ea; }
   /* data-theme is set by applyTheme() */
-  :root[data-theme=dark] { color-scheme:dark; --p:#9EC2FF; --onp:#0d1f3c; --poop:#BCA49B; --sleep:#B39DDB; --err:#FF8A80; --bg:#121316; --card:#1d1f24; --fg:#e8e9ec; --mute:#a0a3aa; --line:#30333a; }
+  :root[data-theme=dark] { color-scheme:dark; --p:#9EC2FF; --onp:#0d1f3c; --poop:#BCA49B; --sleep:#B39DDB; --chao:#9CCC65; --bot:#F0B35E; --err:#FF8A80; --bg:#121316; --card:#1d1f24; --fg:#e8e9ec; --mute:#a0a3aa; --line:#30333a; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html { overflow-x:clip; }
   body { overflow-x:clip; margin:0; font:16px -apple-system, system-ui, sans-serif; background:var(--bg); color:var(--fg); padding-bottom:calc(150px + env(safe-area-inset-bottom)); }
@@ -898,6 +1106,27 @@ const PAGE_HTML = String.raw`<!DOCTYPE html>
   .milkcard { position:relative; }
   .milkcard .horse { position:absolute; right:10px; top:50%; transform:translateY(-50%); width:80px; pointer-events:none; }
   .milkcard .baby { position:absolute; left:24px; top:50%; transform:translateY(-50%); width:51px; pointer-events:none; }
+  .solidrow { margin:8px 0; }
+  .solidrow .field { margin:0; }
+  .solidrow .line { display:flex; gap:8px; align-items:flex-end; }
+  .solidrow .g { width:84px; flex-shrink:0; }
+  .solidrow .line:not(.named) .g { width:100%; }
+  .solidrow .what { flex:1; min-width:0; }
+  .solidrow .chips { flex-wrap:nowrap; }
+  .tips { display:grid; grid-template-columns:repeat(5,1fr); gap:6px; margin-top:6px; }
+  .tips:empty { display:none; }
+  .tips button { min-width:0; padding:5px 1px; background:var(--bg); color:var(--fg); border:1px solid var(--line); font-size:14px; font-weight:600; line-height:1.3; white-space:nowrap; overflow:hidden; }
+  .tips small { display:block; font-size:11px; font-weight:400; color:var(--mute); }
+  .entry small.what { display:block; font-size:13px; color:var(--mute); }
+  .legend { display:flex; gap:16px; font-size:14px; margin:4px 0; }
+  .mealday { display:flex; align-items:center; border-top:1px solid var(--line); margin-top:10px; padding-top:6px; }
+  .mealday b { flex:1; text-align:center; }
+  .mealday button { background:transparent; color:var(--p); font-size:22px; line-height:1; padding:8px 14px; }
+  .mealday button:disabled { opacity:.25; }
+  .meal { display:flex; gap:12px; padding:8px 2px; }
+  .meal + .meal { border-top:1px solid var(--line); }
+  .meal .t { width:52px; flex-shrink:0; font-weight:600; }
+  .meal span span { display:block; font-size:14px; color:var(--mute); overflow-wrap:anywhere; }
   .chip.add { color:var(--p); border-style:dashed; font-weight:600; }
   .chip .x { margin:-8px -12px -8px 0; padding:8px 12px 8px 8px; color:var(--mute); }
   #fNewBox { display:flex; gap:8px; margin-top:8px; }
@@ -985,6 +1214,10 @@ const PAGE_HTML = String.raw`<!DOCTYPE html>
       <div id="milkSub"></div>
     </div>
     <div class="card tile">
+      <div class="tile-h"><span class="badge" style="background:rgba(91,154,60,.18);color:var(--chao)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M2 11h20c0 4.1-2.5 7.6-6 9.1V22H8v-1.9C4.5 18.6 2 15.1 2 11zM7 3h2v6H7zM11 2h2v7h-2zM15 3h2v6h-2z"/></svg></span><span class="t" id="solidLabel"></span><button class="link" id="addSolid"></button></div>
+      <div class="bigt" id="solidTotal"></div><div class="sub" id="solidSub"></div>
+    </div>
+    <div class="card tile">
       <div class="tile-h"><span class="badge" style="background:rgba(38,166,154,.18);color:var(--prep)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16.13 15.13 18 3h-4V2h-4v1H5c-1.1 0-2 .9-2 2v4c0 1.1.9 2 2 2h2.23l.64 4.13C6.74 16.05 6 17.43 6 19v1c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2v-1c0-1.57-.74-2.95-1.87-3.87zM5 9V5h1.31l.62 4H5zm7 10c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm2.29-5H9.72L8.33 5h7.34l-1.38 9z"/></svg></span><span class="t" id="prepLabel"></span></div>
       <div class="tile-b"><div class="info"><div class="bigt" id="prepAt"></div><div class="sub" id="prepUntil"></div></div>
         <button class="pill" id="prepBtn" style="background:rgba(38,166,154,.18);color:var(--prep)"></button></div>
@@ -1010,6 +1243,7 @@ const PAGE_HTML = String.raw`<!DOCTYPE html>
     <div class="card pbanner"><div class="ptxt"><h1 id="progTitle"></h1><div class="sub" id="progTag"></div></div><img alt="" src="data:image/webp;base64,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"></div>
     <div class="chips" style="padding:0 12px" id="ranges"></div>
     <div class="card"><div class="label" id="cMilk"></div><div id="sMilk" class="status" style="text-align:left"></div><div id="chMilk"></div></div>
+    <div class="card"><div class="label" id="cSolid"></div><div id="sSolid" class="status" style="text-align:left"></div><div class="legend" id="lSolid"></div><div id="chSolid"></div><div id="solidDay"></div></div>
     <div class="card"><div class="label" id="cDiaper"></div><div id="sDiaper" class="status" style="text-align:left"></div><div id="chDiaper"></div></div>
   </div>
   <div id="viewSettings" class="hidden">
@@ -1026,9 +1260,9 @@ const PAGE_HTML = String.raw`<!DOCTYPE html>
 <div id="modal" class="modal hidden"><div class="sheet" id="sheet"></div></div>
 
 <script>
-var WEB_VERSION = '4.0.22';
+var WEB_VERSION = '4.0.26';
 var PAGE_SRC = '__PAGE_SRC__'; // where the server got this page: GitHub or built-in (reason)
-var NEEDS_API = 6; // daily summary reads and revision-aware chart cache
+var NEEDS_API = 7; // solid food (ăn dặm)
 var EXEC_URL = '__EXEC_URL__'; // filled in by the script when the page is served
 // Storage can be blocked in some embedded/private browsers: fall back to memory.
 var store = (function(){ var mem={}; try { localStorage.setItem('bmt_t','1'); localStorage.removeItem('bmt_t'); return localStorage; }
@@ -1058,6 +1292,10 @@ var T = {
     diaperSum:function(p,q,n){return p+' pee, '+q+' poop in the last '+n+' days';},
     starting:'Starting…', progressTag:'Growing a little every day', settingsTag:'Make BoSip your own', language:'Language', theme:'Theme', themes:{light:'Light',dark:'Dark',night:'Dark at night'}, themeNote:'Dark from 6 PM to 6 AM, light during the day.', password:'Password (SECRET in the script)', wrong:'Wrong password', logout:'Log out on this device',
     homeTip:'iPhone: tap Share > Add to Home Screen to open this like an app. Data is the same Google Sheet the Android app uses.',
+    solid:'Solid food', addSolid:'+ Add', noSolid:'No solid food logged yet.', chao:'Porridge', bot:'Cereal', veg:'Vegetables', meat:'Meat', dau:'Oil', mo:'Fat', baseMl:{chao:'Porridge (ml)',bot:'Cereal (ml)'}, vegG:'Veg (g)', meatG:'Meat (g)', fatPick:'Oil / fat',
+    which:{veg:'Which vegetables',meat:'Which meat',dau:'Which oil',mo:'Which fat'}, eg:{veg:'e.g. pumpkin',meat:'e.g. salmon',dau:'e.g. olive',mo:'e.g. pork'},
+    meals:function(n){return n+' meal'+(n==1?'':'s');}, solidPerDay:'Solid food per day (ml)', solidByMonth:'Average solid food per day, by month (ml)',
+    solidSum:function(a,n){return n?'Average '+a+' ml/day over '+n+' day'+(n==1?'':'s')+' with solid food. Tap a day for details.':'No solid food in this period.';}, prevMeal:'Previous day with a meal', nextMeal:'Next day with a meal',
     about:'About', aboutText:function(){return 'BoSip web version '+WEB_VERSION+'. Needs internet. Loaded from: '+PAGE_SRC+'.';} },
   vi: { day:'Ngày', progress:'Biểu đồ', settings:'Cài đặt', today:'Hôm nay', milkToday:'Sữa hôm nay', milkDay:'Sữa ngày này',
     bottles:function(n){return n+' cữ bình';}, breasts:function(n){return n+' lần ti mẹ';},
@@ -1083,6 +1321,10 @@ var T = {
     diaperSum:function(p,q,n){return p+' lần tè, '+q+' lần ị trong '+n+' ngày qua';},
     starting:'Đang khởi động…', progressTag:'Mỗi ngày lớn thêm một chút', settingsTag:'Tùy chỉnh theo ý bạn', language:'Ngôn ngữ', theme:'Giao diện', themes:{light:'Sáng',dark:'Tối',night:'Tối vào ban đêm'}, themeNote:'Tối từ 18 giờ đến 6 giờ sáng, ban ngày thì sáng.', password:'Mật khẩu (SECRET trong script)', wrong:'Sai mật khẩu', logout:'Đăng xuất trên máy này',
     homeTip:'iPhone: bấm Chia sẻ > Thêm vào MH chính để mở như một app. Dữ liệu dùng chung Google Sheet với app Android.',
+    solid:'Ăn dặm', addSolid:'+ Thêm', noSolid:'Chưa ghi bữa ăn dặm nào.', chao:'Cháo', bot:'Bột', veg:'Rau', meat:'Thịt', dau:'Dầu', mo:'Mỡ', baseMl:{chao:'Lượng cháo (ml)',bot:'Lượng bột (ml)'}, vegG:'Rau (g)', meatG:'Thịt (g)', fatPick:'Dầu / mỡ',
+    which:{veg:'Rau gì',meat:'Thịt gì',dau:'Dầu gì',mo:'Mỡ gì'}, eg:{veg:'Ví dụ: bí đỏ',meat:'Ví dụ: cá hồi',dau:'Ví dụ: dầu ô liu',mo:'Ví dụ: mỡ heo'},
+    meals:function(n){return n+' bữa';}, solidPerDay:'Ăn dặm mỗi ngày (ml)', solidByMonth:'Ăn dặm trung bình mỗi ngày theo tháng (ml)',
+    solidSum:function(a,n){return n?'Trung bình '+a+' ml/ngày trong '+n+' ngày có ăn dặm. Bấm vào một ngày để xem chi tiết.':'Chưa có bữa ăn dặm nào trong khoảng này.';}, prevMeal:'Ngày ăn dặm trước', nextMeal:'Ngày ăn dặm sau',
     about:'Thông tin', aboutText:function(){return 'BoSip bản web '+WEB_VERSION+'. Cần có mạng. Nguồn: '+PAGE_SRC+'.';} }
 };
 var S = { rows: [], date: todayISO(), view: 'day', range: 7, lang: store.getItem('bmt_lang') || ((navigator.language||'').indexOf('vi')===0?'vi':'en'), key: store.getItem('bmt_key') || '' };
@@ -1103,7 +1345,7 @@ setInterval(applyTheme, 30000);
 document.addEventListener('visibilitychange', function(){ if (!document.hidden) applyTheme(); });
 if (phoneDark.addEventListener) phoneDark.addEventListener('change', function(){ applyTheme(); render(); });
 
-var ICON={awake:'M22.94 12.66c.04-.21.06-.43.06-.66s-.02-.45-.06-.66a4.008 4.008 0 0 0-2.81-3.17 9.114 9.114 0 0 0-2.19-2.91C16.36 3.85 14.28 3 12 3s-4.36.85-5.94 2.26c-.92.81-1.67 1.8-2.19 2.91a3.994 3.994 0 0 0-2.81 3.17c-.04.21-.06.43-.06.66s.02.45.06.66a4.008 4.008 0 0 0 2.81 3.17 8.977 8.977 0 0 0 2.17 2.89C7.62 20.14 9.71 21 12 21s4.38-.86 5.97-2.28c.9-.8 1.65-1.79 2.17-2.89a3.998 3.998 0 0 0 2.8-3.17zM19 14c-.1 0-.19-.02-.29-.03-.2.67-.49 1.29-.86 1.86C16.6 17.74 14.45 19 12 19s-4.6-1.26-5.85-3.17c-.37-.57-.66-1.19-.86-1.86-.1.01-.19.03-.29.03-1.1 0-2-.9-2-2s.9-2 2-2c.1 0 .19.02.29.03.2-.67.49-1.29.86-1.86C7.4 6.26 9.55 5 12 5s4.6 1.26 5.85 3.17c.37.57.66 1.19.86 1.86.1-.01.19-.03.29-.03 1.1 0 2 .9 2 2s-.9 2-2 2zM7.5 14c.76 1.77 2.49 3 4.5 3s3.74-1.23 4.5-3h-9z',bottle:'m3 2 2.01 18.23C5.13 21.23 5.97 22 7 22h10c1.03 0 1.87-.77 1.99-1.77L21 2H3zm9 17c-1.66 0-3-1.34-3-3 0-2 3-5.4 3-5.4s3 3.4 3 5.4c0 1.66-1.34 3-3 3zm6.33-11H5.67l-.44-4h13.53l-.43 4z',breast:'M9 4c0-1.11.89-2 2-2s2 .89 2 2-.89 2-2 2-2-.89-2-2zm7 9a3.285 3.285 0 0 0-2-3c0-1.66-1.34-3-3-3s-3 1.34-3 3v7h2v5h3v-5h3v-4z',sleep:'M12.34 2.02C6.59 1.82 2 6.42 2 12c0 5.52 4.48 10 10 10 3.71 0 6.93-2.02 8.66-5.02-7.51-.25-12.09-8.43-8.32-14.96z',diaper:'M14 8v2h-3L8.31 8.82 7 12.75V22H3V12l1.58-4.63A2.003 2.003 0 0 1 7.3 6.18l4.15 1.83L14 8zM8 1c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm1 18h12v-2H9v2zm10.5-3c.83 0 1.5-.67 1.5-1.5s-.67-1.5-1.5-1.5-1.5.67-1.5 1.5.67 1.5 1.5 1.5zM13 12c0-.55-.45-1-1-1H9v2h2v1c0 1.1.9 2 2 2h2c1.1 0 2-.9 2-2v-3h-2v2h-2v-1z',prep:'M16.13 15.13 18 3h-4V2h-4v1H5c-1.1 0-2 .9-2 2v4c0 1.1.9 2 2 2h2.23l.64 4.13C6.74 16.05 6 17.43 6 19v1c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2v-1c0-1.57-.74-2.95-1.87-3.87zM5 9V5h1.31l.62 4H5zm7 10c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm2.29-5H9.72L8.33 5h7.34l-1.38 9z'};
+var ICON={solid:'M2 11h20c0 4.1-2.5 7.6-6 9.1V22H8v-1.9C4.5 18.6 2 15.1 2 11zM7 3h2v6H7zM11 2h2v7h-2zM15 3h2v6h-2z',awake:'M22.94 12.66c.04-.21.06-.43.06-.66s-.02-.45-.06-.66a4.008 4.008 0 0 0-2.81-3.17 9.114 9.114 0 0 0-2.19-2.91C16.36 3.85 14.28 3 12 3s-4.36.85-5.94 2.26c-.92.81-1.67 1.8-2.19 2.91a3.994 3.994 0 0 0-2.81 3.17c-.04.21-.06.43-.06.66s.02.45.06.66a4.008 4.008 0 0 0 2.81 3.17 8.977 8.977 0 0 0 2.17 2.89C7.62 20.14 9.71 21 12 21s4.38-.86 5.97-2.28c.9-.8 1.65-1.79 2.17-2.89a3.998 3.998 0 0 0 2.8-3.17zM19 14c-.1 0-.19-.02-.29-.03-.2.67-.49 1.29-.86 1.86C16.6 17.74 14.45 19 12 19s-4.6-1.26-5.85-3.17c-.37-.57-.66-1.19-.86-1.86-.1.01-.19.03-.29.03-1.1 0-2-.9-2-2s.9-2 2-2c.1 0 .19.02.29.03.2-.67.49-1.29.86-1.86C7.4 6.26 9.55 5 12 5s4.6 1.26 5.85 3.17c.37.57.66 1.19.86 1.86.1-.01.19-.03.29-.03 1.1 0 2 .9 2 2s-.9 2-2 2zM7.5 14c.76 1.77 2.49 3 4.5 3s3.74-1.23 4.5-3h-9z',bottle:'m3 2 2.01 18.23C5.13 21.23 5.97 22 7 22h10c1.03 0 1.87-.77 1.99-1.77L21 2H3zm9 17c-1.66 0-3-1.34-3-3 0-2 3-5.4 3-5.4s3 3.4 3 5.4c0 1.66-1.34 3-3 3zm6.33-11H5.67l-.44-4h13.53l-.43 4z',breast:'M9 4c0-1.11.89-2 2-2s2 .89 2 2-.89 2-2 2-2-.89-2-2zm7 9a3.285 3.285 0 0 0-2-3c0-1.66-1.34-3-3-3s-3 1.34-3 3v7h2v5h3v-5h3v-4z',sleep:'M12.34 2.02C6.59 1.82 2 6.42 2 12c0 5.52 4.48 10 10 10 3.71 0 6.93-2.02 8.66-5.02-7.51-.25-12.09-8.43-8.32-14.96z',diaper:'M14 8v2h-3L8.31 8.82 7 12.75V22H3V12l1.58-4.63A2.003 2.003 0 0 1 7.3 6.18l4.15 1.83L14 8zM8 1c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm1 18h12v-2H9v2zm10.5-3c.83 0 1.5-.67 1.5-1.5s-.67-1.5-1.5-1.5-1.5.67-1.5 1.5.67 1.5 1.5 1.5zM13 12c0-.55-.45-1-1-1H9v2h2v1c0 1.1.9 2 2 2h2c1.1 0 2-.9 2-2v-3h-2v2h-2v-1z',prep:'M16.13 15.13 18 3h-4V2h-4v1H5c-1.1 0-2 .9-2 2v4c0 1.1.9 2 2 2h2.23l.64 4.13C6.74 16.05 6 17.43 6 19v1c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2v-1c0-1.57-.74-2.95-1.87-3.87zM5 9V5h1.31l.62 4H5zm7 10c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm2.29-5H9.72L8.33 5h7.34l-1.38 9z'};
 function icon(n,c){ return '<svg class="li" viewBox="0 0 24 24" fill="currentColor" style="color:'+c+'"><path d="'+ICON[n]+'"/></svg>'; }
 function esc(s){ return String(s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
 function pad(n){ return ('0'+n).slice(-2); }
@@ -1115,15 +1357,51 @@ function mins(hm){ var p=hm.split(':'); return +p[0]*60 + +p[1]; }
 function dur(m){ return m>=60 ? Math.floor(m/60)+'h'+(m%60?pad(m%60):'') : m+'m'; }
 function uid(){ return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'w'+Date.now()+Math.random().toString(16).slice(2); }
 function simplify(s){ return String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/đ/g,'d'); }
-function kind(r){ var s=simplify(r.type);
+function kind(r){ if (r.solid) return 'solid'; var s=simplify(r.type);
   if (/\bpha\b/.test(s)) return 'prep';
   if (/\bngu\b/.test(s)) return 'sleep';
   if (/\bti\s*me\b/.test(s)) return 'breast';
   var a=/\bte\b/.test(s), b=/\b(i|ia|cut|phan|phot)\b/.test(s);
   if (a&&b) return 'both'; if (b) return 'poop'; if (a) return 'pee'; return 'bottle'; }
 function side(r){ var s=simplify(r.type), l=/\btrai\b/.test(s), rr=/\bphai\b/.test(s); return l&&rr?'b':l?'l':rr?'r':''; }
-var TYPE = { bottle:'sữa', pee:'bỉm tè', poop:'bỉm ị', both:'bỉm tè + ị', sleep:'ngủ', prep:'pha sữa' };
+var TYPE = { bottle:'sữa', pee:'bỉm tè', poop:'bỉm ị', both:'bỉm tè + ị', sleep:'ngủ', prep:'pha sữa', solid:'ăn dặm' };
 function breastType(sd){ return 'ti mẹ' + ({l:' trái', r:' phải', b:' trái + phải'}[sd] || ''); }
+
+// ---- solid food (ăn dặm) ----
+/** "Cháo 150 ml", then one line per item that was logged. */
+function solidLines(o){
+  var L=t(), out=[];
+  function add(label, grams, name){ if (grams||name) out.push(label+(grams?' '+grams+' g':'')+(name?' · '+name:'')); }
+  add(L.veg,o.veg,o.vegName); add(L.meat,o.meat,o.meatName);
+  if (o.fat) { var full=simplify(o.fatName).indexOf(simplify(L[o.fat])+' ')===0; out.push(full ? L[o.fat]+o.fatName.slice(L[o.fat].length) : L[o.fat]+(o.fatName?' · '+o.fatName:'')); }
+  return out;
+}
+/** Totals of some meals: ml per base, grams, and which of oil or fat was used. */
+function solidTotals(meals){
+  var o={n:meals.length, chao:0, bot:0, veg:0, meat:0, dau:false, mo:false};
+  meals.forEach(function(r){ var m=r.solid; o[m.base]+=m.ml; o.veg+=m.veg; o.meat+=m.meat; if (m.fat) o[m.fat]=true; });
+  return o;
+}
+/** Up to 5 [date, name] pairs for an item (veg, meat, dau or mo), newest day first, only from meals with the same base. */
+function solidTips(base, item){
+  var byDate={}, seen={};
+  (((S.tips||{})[base]||{})[item]||[]).forEach(function(x){ byDate[x[0]]=x[1]; });
+  // Meals on this device can be newer than the last reply from the Sheet; the day's last meal wins.
+  S.rows.filter(function(r){ return r.solid&&r.solid.base===base; }).sort(function(a,b){ return b.time.localeCompare(a.time); }).forEach(function(r){
+    var m=r.solid, name=item==='veg'?m.vegName:item==='meat'?m.meatName:m.fat===item?m.fatName:'';
+    if (name && !seen[r.date]) { seen[r.date]=1; byDate[r.date]=name; }
+  });
+  return Object.keys(byDate).sort().reverse().slice(0,5).map(function(d){ return [d, byDate[d]]; });
+}
+/** The first 5 letters for a suggestion box, without the leading "thịt", "rau", "dầu" or "mỡ" that every name could share. */
+function shortName(name){
+  var x=name.replace(/^(thịt|rau|dầu|mỡ)\s+/i,'')||name, c=Array.from(x.charAt(0).toUpperCase()+x.slice(1));
+  return c.length>5 ? c.slice(0,5).join('').trim()+'…' : c.join('');
+}
+function dayMonth(d){ var p=d.split('-'); return (+p[2])+'/'+(+p[1]); }
+function tipBoxes(base, item){
+  return solidTips(base,item).map(function(x){ return '<button type="button" data-tip="'+esc(x[1])+'" aria-label="'+esc(x[1])+'"><small>'+dayMonth(x[0])+'</small>'+esc(shortName(x[1]))+'</button>'; }).join('');
+}
 
 /** Minutes of sleep inside the day d (00:00-24:00); ongoing sleep counts until now. */
 function sleepOn(d){
@@ -1202,12 +1480,12 @@ function call(fn, args, done){
 function load(done){
   done = done || function(){};
   status(t().loading);
-  call('api_load', [S.key, store.getItem('bmt_rows') ? (store.getItem('bmt_rev_'+S.date) || '') : '', S.date], function(res){
+  call('api_load', [S.key, store.getItem('bmt_rows') ? (store.getItem(dayRevKey(S.date)) || '') : '', S.date], function(res){
     if (!res || !res.ok) { done(); if (res && res.error==='wrong key') return showLogin(t().wrong); status(t().failed(res&&res.error||'No response'), true); return; }
     setServerRevision(res.rev);
     if (!res.unchanged) {
       var prev = S.rows.filter(function(r){ return r.date !== S.date && !(kind(r)==='sleep' && r.end && iso(new Date(endTs(r)))===S.date); });
-      S.rows = prev.concat(res.rows);
+      S.rows = prev.concat(dayRows(res));
       cacheRows(res.rev, S.date);
       clearChartCaches();
     }
@@ -1223,13 +1501,19 @@ function preloadProgress(done){
   else first=addDays(today,-(range-1));
   call('api_chart',[S.key,first,today,monthly],function(res){ if(res&&res.ok){ setServerRevision(res.rev); saveChartCache(range,today,res); } done(); });
 }
+/** The 7 makes days that were cached before solid food existed load once more. */
+function dayRevKey(date){ return 'bmt_rev7_'+date; }
+function dayRows(res){
+  if (res.tips) { S.tips=res.tips; try { store.setItem('bmt_tips', JSON.stringify(res.tips)); } catch(e) {} }
+  return res.rows.concat(res.solids||[]);
+}
 function cacheRows(rev, date){
-  try { store.setItem('bmt_rows', JSON.stringify(S.rows)); store.setItem('bmt_rev_'+date, rev || ''); } catch(e) { store.removeItem('bmt_rows'); }
+  try { store.setItem('bmt_rows', JSON.stringify(S.rows)); store.setItem(dayRevKey(date), rev || ''); } catch(e) { store.removeItem('bmt_rows'); }
 }
 function setServerRevision(rev){
   if (rev) { try { store.setItem('bmt_server_rev', rev); } catch(e) {} }
 }
-function chartCacheKey(range){ return 'bmt_chart_v2_'+range; }
+function chartCacheKey(range){ return 'bmt_chart_v3_'+range; }
 function loadChartCache(range,today){
   try {
     var cached=JSON.parse(store.getItem(chartCacheKey(range))||'null');
@@ -1272,7 +1556,7 @@ function flushSave(){
     setServerRevision(res.rev);
     if (Object.keys(pendingSave.upserts).length || Object.keys(pendingSave.deletes).length) return flushSave();
     var other = S.rows.filter(function(r){ return r.date !== S.date && !(kind(r)==='sleep' && r.end && iso(new Date(endTs(r)))===S.date); });
-    S.rows = other.concat(res.rows); cacheRows(res.rev, S.date); lastSync=nowHM(); status(t().synced(lastSync)); render();
+    S.rows = other.concat(dayRows(res)); cacheRows(res.rev, S.date); lastSync=nowHM(); status(t().synced(lastSync)); render();
   });
 }
 var lastSync='';
@@ -1293,6 +1577,7 @@ function animateChanges(date, now){
   var old=lastNumbers; lastNumbers=now; now.date=date;
   if (old.date!==date) return;
   if (old.milk!==now.milk) { play($('milkTotal'),'pop'); document.querySelectorAll('.milkcard img').forEach(function(i){ play(i,'hop'); }); }
+  if (old.solid!==now.solid) play($('solidTotal'),'pop');
   if (old.pee!==now.pee) play($('peeN'),'pop');
   if (old.poop!==now.poop) play($('poopN'),'pop');
   if (old.sleep!==now.sleep) play($('sleepBadge'),'pop');
@@ -1363,6 +1648,10 @@ function render(){
   else { pu.textContent=L.expired(fmtTime(ps.expires)); pu.style.color='var(--err)'; }
   $('prepBtn').innerHTML='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>'+esc(L.prepNow); $('prepBtn').classList.toggle('hidden', !isToday);
   $('milkSub').textContent = L.bottles(st.bottles) + (st.breast? ', '+L.breasts(st.breast):'');
+  var so=solidTotals(S.rows.filter(function(r){ return r.solid && r.date===d; }));
+  $('solidLabel').textContent=L.solid; $('addSolid').textContent=L.addSolid;
+  $('solidTotal').textContent=['chao','bot'].filter(function(b){ return so[b]; }).map(function(b){ return so[b]+' ml '+L[b].toLowerCase(); }).join(' + ');
+  $('solidSub').textContent=so.n ? [L.meals(so.n)].concat(so.veg?L.veg.toLowerCase()+' '+so.veg+' g':[], so.meat?L.meat.toLowerCase()+' '+so.meat+' g':[], so.dau?L.dau.toLowerCase():[], so.mo?L.mo.toLowerCase():[]).join(' · ') : L.noSolid;
   // Sleep card is a toggle: asleep (an unfinished sleep) or awake since the last sleep ended.
   var ls=lastSleep(), og=ongoing(), since = og ? ts(og) : ls ? (ls.end ? endTs(ls) : ts(ls)) : null;
   $('sleepLabel').textContent = (og || !ls) ? L.sleep : L.awake;
@@ -1389,6 +1678,8 @@ function render(){
     var r=it.r, k=kind(r), txt, color, key=r.uid+(it.wake?'w':''), cls='entry'+(before&&!before[key]?' new':'');
     keys[key]=1;
     if (it.wake) return '<div class="'+cls+'" data-uid="'+esc(r.uid)+'" data-wake="1"><span class="t">'+esc(r.end)+'</span>'+icon('awake','var(--awake)')+'<span>'+esc(L.wokeE(dur(Math.round((endTs(r)-ts(r))/60000))))+'</span></div>';
+    if (k==='solid') return '<div class="'+cls+'" data-uid="'+esc(r.uid)+'"><span class="t">'+esc(r.time)+'</span>'+icon('solid',r.solid.base==='bot'?'var(--bot)':'var(--chao)')+
+      '<span style="min-width:0;overflow-wrap:anywhere">'+esc(L[r.solid.base]+' '+r.solid.ml+' ml')+solidLines(r.solid).map(function(x){ return '<small class="what">'+esc(x)+'</small>'; }).join('')+'</span></div>';
     if (k==='bottle'){txt=L.mlMilk(r.ml,r.approx);color='var(--p)';}
     else if (k==='prep'){txt=L.prepE;color='var(--mute)';}
     else if (k==='breast'){txt=L.bf(side(r));color='var(--breast)';}
@@ -1397,7 +1688,7 @@ function render(){
     return '<div class="'+cls+'" data-uid="'+esc(r.uid)+'"><span class="t">'+esc(r.time)+(k==='bottle'&&r.end?'<small>–'+esc(r.end)+'</small>':'')+'</span>'+icon(k==='pee'||k==='poop'||k==='both'?'diaper':k, color)+'<span>'+esc(txt)+'</span></div>';
   }).join('') : '<div class="status" style="text-align:left">'+L.nothing+'</div>');
   logSeen={date:d, keys:keys};
-  animateChanges(d, {milk:st.ml, pee:st.pee, poop:st.poop, sleep:og?1:0});
+  animateChanges(d, {milk:st.ml, solid:so.n+'/'+(so.chao+so.bot), pee:st.pee, poop:st.poop, sleep:og?1:0});
   placeFab();
   // progress
   $('progTitle').textContent=L.progress; $('progTag').textContent=L.progressTag;
@@ -1412,17 +1703,20 @@ function render(){
   $('aboutLabel').textContent=L.about; $('aboutText').textContent=L.aboutText();
 }
 var chartRequest=0;
+function clearCharts(){ ['chMilk','chSolid','solidDay','chDiaper'].forEach(function(id){ setHtml(id,''); }); }
+function chartsLoading(){ ['sMilk','sSolid','sDiaper'].forEach(function(id){ $(id).textContent=t().loading; }); clearCharts(); }
+function solidLegend(){ var L=t(); setHtml('lSolid',['chao','bot'].map(function(b){ return '<span><i class="dot" style="background:var(--'+b+')"></i>'+esc(L[b])+'</span>'; }).join('')); }
 function progressLoadError(res){
   var message=res&&res.error?res.error:'No response from server';
   var text=t().progressError(message);
-  $('sMilk').textContent=text;$('sDiaper').textContent=text;
-  $('chMilk').innerHTML='';$('chDiaper').innerHTML='';
+  $('sMilk').textContent=text;$('sSolid').textContent=text;$('sDiaper').textContent=text;
+  clearCharts();
 }
 function renderMonthlyRange(monthCount){
   var L=t(),today=todayISO(),p=today.split('-'),first=iso(new Date(+p[0],+p[1]-monthCount+1,1)),range=S.range,request=++chartRequest,cached=loadChartCache(range,today);
-  $('cMilk').textContent=L.milkByMonth;$('cDiaper').textContent=L.diapersByMonth;
+  solidLegend();$('cSolid').textContent=L.solidByMonth;$('cMilk').textContent=L.milkByMonth;$('cDiaper').textContent=L.diapersByMonth;
   if(cached) renderMonthlyChart(monthCount,today,cached.result);
-  else { $('sMilk').textContent=L.loading;$('sDiaper').textContent=L.loading;$('chMilk').innerHTML='';$('chDiaper').innerHTML=''; }
+  else chartsLoading();
   call('api_chart',[S.key,first,today,true],function(res){
     if(request!==chartRequest)return;
     if(!res||!res.ok){if(!cached)progressLoadError(res);else status(t().progressError(res&&res.error||'No response'),true);return;}
@@ -1442,6 +1736,11 @@ function renderMonthlyChart(monthCount,today,res){
   var c=months[months.length-1],cn=lab(c.month+'-01'),ds=months.map(function(m){return m.month+'-01';});
   $('sMilk').textContent=L.monthNote(cn,c.ml+' ml',c.mlN);
   setHtml('chMilk',chart(ds,[months.map(function(m){return m.ml;})],['var(--p)'],0,function(v){return v;},lab,true));
+  var solidMap={};(res.solidMonthly||[]).forEach(function(m){solidMap[m.month]=m;});
+  var sm=months.map(function(m){return solidMap[m.month]||{chao:0,bot:0,days:0};}),sc=sm[sm.length-1];
+  $('sSolid').textContent=L.monthNote(cn,(sc.chao+sc.bot)+' ml',sc.days);
+  setHtml('chSolid',chart(ds,[sm.map(function(m){return m.chao;}),sm.map(function(m){return m.bot;})],['var(--chao)','var(--bot)'],0,function(v){return v;},lab,true,{}));
+  setHtml('solidDay','');
   $('sDiaper').textContent=L.monthNote(cn,ten(c.pee)+' '+L.peeW+', '+ten(c.poop)+' '+L.poopW,c.dN);
   setHtml('chDiaper',chart(ds,[months.map(function(m){return m.pee;}),months.map(function(m){return m.poop;})],['var(--pee)','var(--poop)'],0,ten,lab,true));
 }
@@ -1453,9 +1752,9 @@ function renderProgress(){
   if(S.range===90||S.range>=365)return renderMonthlyRange(S.range===90?3:S.range===365?12:24);
   var L=t(),days=[],today=todayISO(),range=S.range,request=++chartRequest,cached=loadChartCache(range,today);
   for(var i=range-1;i>=0;i--)days.push(addDays(today,-i));
-  $('cMilk').textContent=L.milkPerDay;$('cDiaper').textContent=L.diapersPerDay;
+  solidLegend();$('cSolid').textContent=L.solidPerDay;$('cMilk').textContent=L.milkPerDay;$('cDiaper').textContent=L.diapersPerDay;
   if(cached) renderDailyChart(range,days,cached.result);
-  else { $('sMilk').textContent=L.loading;$('sDiaper').textContent=L.loading;$('chMilk').innerHTML='';$('chDiaper').innerHTML=''; }
+  else chartsLoading();
   call('api_chart',[S.key,days[0],days[days.length-1],false],function(res){
     if(request!==chartRequest)return;
     if(!res||!res.ok){if(!cached)progressLoadError(res);else status(t().progressError(res&&res.error||'No response'),true);return;}
@@ -1469,19 +1768,45 @@ function renderDailyChart(range,days,res){
   var avgMl=fed.length?Math.round(fed.reduce(function(a,s){return a+s.ml;},0)/fed.length):0;
   $('sMilk').textContent=L.milkSum(avgMl,fed.length);
   setHtml('chMilk',chart(days,[st.map(function(s){return s.ml;})],['var(--p)'],avgMl,function(v){return v;}));
+  renderSolidChart(days,res.solids||[]);
   var pe=st.reduce(function(a,s){return a+s.pee;},0),po=st.reduce(function(a,s){return a+s.poop;},0);
   $('sDiaper').textContent=L.diaperSum(pe,po,range);
   setHtml('chDiaper',chart(days,[st.map(function(s){return s.pee;}),st.map(function(s){return s.poop;})],['var(--pee)','var(--poop)'],0,function(v){return v;}));
 }
-function chart(days, series, colors, avg, fmt, lab, showAll){
+/** Solid food: one bar a day (cháo and bột stacked), and everything eaten on the picked day underneath. */
+function renderSolidChart(days, meals){
+  var L=t(), by={};
+  meals.forEach(function(r){ (by[r.date]=by[r.date]||[]).push(r); });
+  var logged=days.filter(function(d){ return by[d]; }), day=by[S.solidDay]&&logged.indexOf(S.solidDay)>=0 ? S.solidDay : logged[logged.length-1];
+  var tot=days.map(function(d){ return solidTotals(by[d]||[]); });
+  var avg=logged.length ? Math.round(tot.reduce(function(a,x){ return a+x.chao+x.bot; },0)/logged.length) : 0;
+  $('sSolid').textContent=L.solidSum(avg,logged.length);
+  setHtml('chSolid',chart(days,[tot.map(function(x){return x.chao;}),tot.map(function(x){return x.bot;})],['var(--chao)','var(--bot)'],avg,function(v){return v;},null,false,{picked:day}));
+  if (!day) return setHtml('solidDay','');
+  var i=logged.indexOf(day), p=day.split('-'), x=solidTotals(by[day]);
+  function step(to, label, sign){ return '<button data-day="'+(to||'')+'"'+(to?'':' disabled')+' aria-label="'+label+'">'+sign+'</button>'; }
+  setHtml('solidDay','<div class="mealday">'+step(logged[i-1],L.prevMeal,'‹')+'<b>'+esc(new Date(+p[0],p[1]-1,+p[2]).toLocaleDateString(S.lang==='vi'?'vi-VN':'en-GB',{weekday:'short',day:'numeric',month:'numeric'}))+' · '+esc(L.meals(x.n))+' · '+(x.chao+x.bot)+' ml</b>'+step(logged[i+1],L.nextMeal,'›')+'</div>'+
+    by[day].slice().sort(function(a,b){ return a.time.localeCompare(b.time); }).map(function(r){
+      return '<div class="meal"><span class="t">'+esc(r.time)+'</span><span style="min-width:0">'+esc(L[r.solid.base]+' '+r.solid.ml+' ml')+solidLines(r.solid).map(function(l){ return '<span>'+esc(l)+'</span>'; }).join('')+'</span></div>'; }).join(''));
+  $('chSolid').onclick=$('solidDay').onclick=function(e){ var b=e.target.closest('[data-day]'), d=b&&b.getAttribute('data-day'); if (d && by[d]) { S.solidDay=d; renderSolidChart(days, meals); } };
+}
+/** Bars side by side, or on top of each other when stack is given; stack.picked is the highlighted day. */
+function chart(days, series, colors, avg, fmt, lab, showAll, stack){
   var W=340,H=190,L=34,B=18,Tp=12, cw=W-L, ch=H-B-Tp;
-  var max=Math.max.apply(null,[avg].concat(series.map(function(s){return Math.max.apply(null,s);})));
+  var tops=stack ? [days.map(function(d,i){ return series.reduce(function(a,s){ return a+s[i]; },0); })] : series;
+  var max=Math.max.apply(null,[avg].concat(tops.map(function(s){return Math.max.apply(null,s);})));
   max = max<=0?4:Math.ceil(max/4/ (max>100?50:max>20?5:1))*4*(max>100?50:max>20?5:1);
-  var slot=cw/days.length, gw=slot*0.7, bw=gw/series.length, out='<svg viewBox="0 0 '+W+' '+H+'" width="100%">';
+  var slot=cw/days.length, gw=slot*0.7, bw=gw/tops.length, out='<svg viewBox="0 0 '+W+' '+H+'" width="100%">';
   for (var g=0; g<=4; g++){ var y=Tp+ch-ch*g/4; out+='<line x1="'+L+'" x2="'+W+'" y1="'+y+'" y2="'+y+'" stroke="var(--line)"/><text x="'+(L-4)+'" y="'+(y+3)+'" text-anchor="end">'+fmt(Math.round(max*g/4))+'</text>'; }
   var every=showAll?1:Math.max(1,Math.ceil(days.length/7));
   days.forEach(function(d,i){
     var x0=L+slot*i+(slot-gw)/2;
+    if (stack) {
+      if (stack.picked===d) out+='<rect x="'+(L+slot*i)+'" y="'+Tp+'" width="'+slot+'" height="'+ch+'" rx="4" fill="var(--p)" opacity=".13"/>';
+      var base=0; series.forEach(function(s,j){ if (!s[i]) return; var h=ch*s[i]/max; base+=h; out+='<rect x="'+(x0+1)+'" y="'+(Tp+ch-base)+'" width="'+Math.max(1,bw-2)+'" height="'+h+'" rx="3" fill="'+colors[j]+'"/>'; });
+      if (base && (showAll||days.length<=14)) out+='<text x="'+(x0+bw/2)+'" y="'+(Tp+ch-base-2)+'" text-anchor="middle" style="font-size:8px">'+fmt(tops[0][i])+'</text>';
+      if ('picked' in stack) out+='<rect data-day="'+d+'" x="'+(L+slot*i)+'" y="0" width="'+slot+'" height="'+H+'" fill="transparent" style="cursor:pointer"/>';
+    } else
     series.forEach(function(s,j){ var v=s[i]; if(!v) return; var h=ch*v/max;
       out+='<rect x="'+(x0+bw*j+1)+'" y="'+(Tp+ch-h)+'" width="'+Math.max(1,bw-2)+'" height="'+h+'" rx="3" fill="'+colors[j]+'"/>';
       if (showAll||days.length<=14) out+='<text x="'+(x0+bw*j+bw/2)+'" y="'+(Tp+ch-h-2)+'" text-anchor="middle" style="font-size:8px">'+fmt(v)+'</text>'; });
@@ -1507,11 +1832,13 @@ var QUICK_ML=[30,60,90,120,150,180];
 /** The user's own quick amounts, kept on this device. */
 function customAmounts(){ return (store.getItem('bmt_amounts')||'').split(',').map(Number).filter(function(n){return n>0&&n<=2000;}); }
 function setCustomAmounts(a){ store.setItem('bmt_amounts', a.join(',')); }
-function feedDialog(r){
-  var L=t(), isNew=!r, k=r?kind(r):'bottle', sd=r?side(r):'';
+function feedDialog(r, start){
+  var L=t(), isNew=!r, k=r?kind(r):start||'bottle', sd=r?side(r):'';
   var oldNoSide = r && k==='breast' && !sd;
   openSheet('<h2>'+(isNew?L.addFeeding.replace('+ ',''):L.editFeeding)+'</h2>'+
-    '<div class="chips"><button class="chip'+(k!=='breast'?' on':'')+'" id="fBottle">'+L.bottle+'</button><button class="chip'+(k==='breast'?' on':'')+'" id="fBreast">'+L.breast+'</button></div>'+
+    // A meal lives in its own tab of the Sheet, so an entry can't be switched between milk and solid food afterwards.
+    '<div class="chips">'+[['bottle','fBottle',L.bottle],['breast','fBreast',L.breast],['solid','fSolid',L.solid]].filter(function(x){ return isNew || (x[0]==='solid')===(k==='solid'); }).map(function(x){ return '<button class="chip" id="'+x[1]+'">'+x[2]+'</button>'; }).join('')+'</div>'+
+    '<div id="fSolidBox"></div>'+
     '<div id="fMlBox" class="field"><label>'+L.ml+'</label><input type="number" inputmode="numeric" id="fMl" value="'+(r&&k==='bottle'?r.ml:'')+'">'+
       '<div class="chips" style="margin-top:8px" id="fPresets"></div>'+
       '<div id="fNewBox" class="hidden"><input type="number" inputmode="numeric" id="fNew" placeholder="'+L.newPreset+'" aria-label="'+L.newPreset+'"><button id="fNewAdd">'+L.add+'</button></div>'+
@@ -1520,12 +1847,18 @@ function feedDialog(r){
     dateTimeFields(r?r.date:S.date, r?r.time:defaults()) +
     '<div id="fPeriodBox"><div class="field"><label><input type="checkbox" id="fPeriod"'+(r&&r.end?' checked':'')+'> '+L.period+'</label></div>'+
     '<div class="field" id="fUntilBox"><label>'+L.until+'</label><input type="time" id="fUntil" value="'+(r&&r.end?r.end:'')+'"></div></div>' + buttons(!isNew));
-  var breast = k==='breast';
-  function per(){ $('fUntilBox').classList.toggle('hidden', !$('fPeriod').checked); $('fTime').previousSibling.textContent = (!breast && $('fPeriod').checked) ? L.time : L.feedTime; }
+  var breast = k==='breast', solid = k==='solid', meal = solidForm(r&&r.solid);
+  function per(){ var on=!breast&&!solid&&$('fPeriod').checked; $('fUntilBox').classList.toggle('hidden', !$('fPeriod').checked); $('fTime').previousSibling.textContent = on ? L.time : L.feedTime; }
   $('fPeriod').onchange=per; per();
-  function mode(){ $('fBottle').className='chip'+(breast?'':' on'); $('fBreast').className='chip'+(breast?' on':''); $('fMlBox').classList.toggle('hidden',breast); $('fSideBox').classList.toggle('hidden',!breast); $('fPeriodBox').classList.toggle('hidden',breast); per(); }
-  mode();
-  $('fBottle').onclick=function(){breast=false;mode();}; $('fBreast').onclick=function(){breast=true;mode();};
+  function mode(next){
+    k=next; breast=k==='breast'; solid=k==='solid';
+    [['fBottle','bottle'],['fBreast','breast'],['fSolid','solid']].forEach(function(x){ if ($(x[0])) $(x[0]).className='chip'+(k===x[1]?' on':''); });
+    $('fSolidBox').classList.toggle('hidden',!solid); $('fMlBox').classList.toggle('hidden',breast||solid); $('fSideBox').classList.toggle('hidden',!breast); $('fPeriodBox').classList.toggle('hidden',breast||solid);
+    $('fDate').parentNode.classList.toggle('hidden',solid); // a meal goes on the day that is open
+    per();
+  }
+  mode(k);
+  [['fBottle','bottle'],['fBreast','breast'],['fSolid','solid']].forEach(function(x){ if ($(x[0])) $(x[0]).onclick=function(){ mode(x[1]); }; });
   function presets(){
     var own=customAmounts();
     $('fPresets').innerHTML=QUICK_ML.concat(own).sort(function(a,b){return a-b;}).map(function(n){
@@ -1548,6 +1881,7 @@ function feedDialog(r){
   $('fNew').onkeydown=function(e){ if (e.key==='Enter') { e.preventDefault(); addPreset(); } };
   wire(r, function(){
     var date=$('fDate').value, time=$('fTime').value; if(!date||!time) return false;
+    if (solid){ var m=meal(); if (!m) return false; var x=row(date,time,TYPE.solid,0,'',r&&r.uid); x.solid=m; return x; }
     if (breast){ var l=$('fL').checked, rr=$('fR').checked, s=l&&rr?'b':l?'l':rr?'r':'';
       if (!s && !oldNoSide){ $('fSideErr').textContent=L.pickSide; return false; }
       return row(date,time,breastType(s),0,'',r&&r.uid); }
@@ -1555,6 +1889,42 @@ function feedDialog(r){
     var until = $('fPeriod').checked ? $('fUntil').value : '';
     return row(date,time,TYPE.bottle,ml,until,r&&r.uid,$('fApprox').checked);
   });
+}
+/** Builds the solid food fields in #fSolidBox. Returns a function that reads them, or gives null when the ml is missing. */
+function solidForm(o){
+  var L=t(), base=o?o.base:'chao', fat=o?o.fat:'';
+  function chips(id, keys){ return '<div class="chips" id="'+id+'">'+keys.map(function(x){ return '<button type="button" class="chip" data-v="'+x+'">'+L[x]+'</button>'; }).join('')+'</div>'; }
+  function what(item, name){ return '<div class="field what" id="'+item+'What"><label></label><input type="text" maxlength="100" autocomplete="off" id="'+item+'Name" value="'+esc(name||'')+'"></div>'; }
+  function gramRow(item, label, v, name){ return '<div class="solidrow"><div class="line" id="'+item+'Line"><div class="field g"><label>'+label+'</label><input type="number" inputmode="numeric" id="'+item+'G" value="'+(v||'')+'"></div>'+what(item,name)+'</div><div class="tips" id="'+item+'Tips"></div></div>'; }
+  $('fSolidBox').innerHTML='<div style="margin-top:10px">'+chips('sBase',['chao','bot'])+'</div><div class="field" style="margin:8px 0"><label id="sMlLabel"></label><input type="number" inputmode="numeric" id="sMl" value="'+(o?o.ml:'')+'"></div>'+
+    gramRow('veg',L.vegG,o&&o.veg,o&&o.vegName)+gramRow('meat',L.meatG,o&&o.meat,o&&o.meatName)+
+    '<div class="solidrow"><div class="line named" id="fatLine"><div class="field"><label>'+L.fatPick+'</label>'+chips('sFat',['dau','mo'])+'</div>'+what('fat',o&&o.fatName)+'</div><div class="tips" id="fatTips"></div></div>';
+  function grams(id){ var n=parseInt($(id).value,10); return n>0 ? Math.min(n,2000) : 0; }
+  // A name without grams can come from a row typed in the Sheet: keep showing it.
+  var bare={ veg:o&&!o.veg&&o.vegName, meat:o&&!o.meat&&o.meatName };
+  function shown(item){ return item==='fat' ? !!fat : grams(item+'G')>0 || !!bare[item]; }
+  function name(item){ return shown(item) ? $(item+'Name').value.replace(/\s+/g,' ').trim() : ''; }
+  function upd(){
+    $('sMlLabel').textContent=L.baseMl[base];
+    [['sBase',base],['sFat',fat]].forEach(function(x){ $(x[0]).querySelectorAll('button').forEach(function(b){ b.className='chip'+(b.getAttribute('data-v')===x[1]?' on':''); }); });
+    ['veg','meat','fat'].forEach(function(item){
+      var on=shown(item), key=item==='fat'?fat:item;
+      $(item+'What').classList.toggle('hidden',!on); if (item!=='fat') $(item+'Line').classList.toggle('named',on);
+      if (on) { $(item+'What').firstChild.textContent=L.which[key]; $(item+'Name').placeholder=L.eg[key]; }
+      setHtml(item+'Tips', on ? tipBoxes(base,key) : '');
+    });
+  }
+  $('sBase').onclick=function(e){ var v=e.target.getAttribute('data-v'); if (v) { base=v; upd(); } };
+  $('sFat').onclick=function(e){ var v=e.target.getAttribute('data-v'); if (v) { if (v!==fat) $('fatName').value=''; fat=v===fat?'':v; upd(); } };
+  ['veg','meat','fat'].forEach(function(item){
+    if (item!=='fat') $(item+'G').oninput=upd;
+    $(item+'Tips').onclick=function(e){ var b=e.target.closest('[data-tip]'); if (b) $(item+'Name').value=b.getAttribute('data-tip'); };
+  });
+  upd();
+  return function(){
+    var ml=parseInt($('sMl').value,10); if (!(ml>0&&ml<=2000)) { $('sMl').focus(); return null; }
+    return { base:base, ml:ml, veg:grams('vegG'), vegName:name('veg'), meat:grams('meatG'), meatName:name('meat'), fat:fat, fatName:name('fat') };
+  };
 }
 function diaperDialog(r, preset){
   var L=t(), k=r?kind(r):preset;
@@ -1595,7 +1965,7 @@ function wire(r, build){
 
 // ---- events ----
 function showLogin(err){ $('app').classList.add('hidden'); $('login').classList.remove('hidden'); $('lPass').textContent=t().password; $('lErr').textContent=err||''; }
-$('lBtn').onclick=function(){ S.rows=[]; clearChartCaches(); store.removeItem('bmt_rows'); store.removeItem('bmt_rev'); store.removeItem('bmt_server_rev'); S.key=$('pass').value.trim(); store.setItem('bmt_key',S.key); $('login').classList.add('hidden'); $('app').classList.remove('hidden'); load(); };
+$('lBtn').onclick=function(){ S.rows=[]; clearChartCaches(); store.removeItem('bmt_rows'); store.removeItem('bmt_tips'); S.tips={}; store.removeItem('bmt_rev'); store.removeItem('bmt_server_rev'); S.key=$('pass').value.trim(); store.setItem('bmt_key',S.key); $('login').classList.add('hidden'); $('app').classList.remove('hidden'); load(); };
 $('prev').onclick=function(){ S.date=addDays(S.date,-1); render(); play($('viewDay'),'fromL'); load(); };
 $('next').onclick=function(){ if (S.date<todayISO()) { S.date=addDays(S.date,1); render(); play($('viewDay'),'fromR'); load(); } };
 var TABS=['day','progress','settings'];
@@ -1725,13 +2095,14 @@ $('prepTick').onchange=function(){ var ps=prepStatus(); if(!ps) return; var r=ps
 document.querySelectorAll('[data-diaper]').forEach(function(b){ b.onclick=function(){ diaperDialog(null,b.getAttribute('data-diaper')); }; });
 $('log').onclick=function(e){ var el=e.target.closest('.entry'); if(!el) return; var r=S.rows.filter(function(x){return x.uid===el.getAttribute('data-uid');})[0]; if(!r) return;
   if (el.getAttribute('data-wake')) return wakeDialog(r);
-  var k=kind(r); if (k==='bottle'||k==='breast') feedDialog(r); else if (k==='sleep') sleepDialog(r); else if (k==='prep') prepDialog(r); else diaperDialog(r); };
+  var k=kind(r); if (k==='bottle'||k==='breast'||k==='solid') feedDialog(r); else if (k==='sleep') sleepDialog(r); else if (k==='prep') prepDialog(r); else diaperDialog(r); };
+$('addSolid').onclick=function(){ feedDialog(null,'solid'); };
 $('prepBtn').onclick=function(){ save([row(todayISO(),nowHM(),TYPE.prep,0,'')],[]); };
 setInterval(function(){ if (S.view==='day' && !document.hidden) render(); }, 30000);
 $('ranges').onclick=function(e){ var n=e.target.getAttribute('data-range'); if(n){ S.range=+n; render(); } };
 $('langs').onclick=function(e){ var l=e.target.getAttribute('data-lang'); if(l){ S.lang=l; store.setItem('bmt_lang',l); if (lastSync) status(t().synced(lastSync)); render(); } };
 $('themes').onclick=function(e){ var v=e.target.getAttribute('data-pick'); if(v){ store.setItem('bmt_theme',v); applyTheme(); render(); } };
-$('logout').onclick=function(){ clearChartCaches(); store.removeItem('bmt_key'); store.removeItem('bmt_rows'); store.removeItem('bmt_rev'); store.removeItem('bmt_server_rev'); S.key=''; S.rows=[]; showLogin(); };
+$('logout').onclick=function(){ clearChartCaches(); store.removeItem('bmt_key'); store.removeItem('bmt_rows'); store.removeItem('bmt_tips'); S.tips={}; store.removeItem('bmt_rev'); store.removeItem('bmt_server_rev'); S.key=''; S.rows=[]; showLogin(); };
 $('modal').onclick=function(e){ if (e.target===$('modal')) closeSheet(); };
 document.addEventListener('visibilitychange', function(){ if (!document.hidden && S.key) load(); });
 
@@ -1739,7 +2110,7 @@ document.addEventListener('visibilitychange', function(){ if (!document.hidden &
 $('splashTxt').textContent=t().starting;
 function hideSplash(){ var sp=$('splash'); if(!sp||sp.classList.contains('out')) return; sp.classList.add('out'); setTimeout(function(){ if(sp.parentNode) sp.parentNode.removeChild(sp); },350); }
 setTimeout(hideSplash,3000);
-if (S.key) { try { S.rows = JSON.parse(store.getItem('bmt_rows') || '[]') || []; } catch(e) { S.rows = []; }
+if (S.key) { try { S.tips = JSON.parse(store.getItem('bmt_tips') || '{}') || {}; S.rows = JSON.parse(store.getItem('bmt_rows') || '[]') || []; } catch(e) { S.rows = []; }
   $('app').classList.remove('hidden'); render(); load(function(){ preloadProgress(hideSplash); }); } else { showLogin(); hideSplash(); }
 </script>
 </body>
